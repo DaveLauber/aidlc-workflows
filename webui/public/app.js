@@ -120,15 +120,20 @@ function mentionedIds(about) {
 function followClaude() {
   if (prompt.kind !== "input") return;
   aboutIds = mentionedIds(prompt.about);
-  const key = aboutIds.join(" ");
+  // While Claude asks something, follow only what the question itself names:
+  // an item the reply merely mentions would put an unrelated card next to it.
+  const qs = chatQs();
+  const asked = qs.length ? mentionedIds({ ...prompt.about, refs: [...new Set(qs.map((q) => `${q.ref} ${q.text}`).join(" ").match(/\b([RN]-\d+|N?FR\d+|US\d+(?:\.\d+)?|Q\d+)\b/g) || [])] }) : aboutIds;
+  const key = `${aboutIds.join(" ")}|${asked.join(" ")}|${qs.length}`;
   if (key === aboutKey) return;
   aboutKey = key;
-  if (follow && aboutIds.length) {
-    const n = gnode(aboutIds[0]);
+  if (!follow) return;
+  selEdge = null;
+  if (asked.length) {
+    const n = gnode(asked[0]);
     if (n?.stage) viewStage = n.stage;
-    selEdge = null;
-    trail = [aboutIds[0]];
-  }
+    trail = [asked[0]];
+  } else if (qs.length) trail = [];
 }
 function renderAbout() {
   const box = $("about");
@@ -622,7 +627,7 @@ function renderCard() {
   card.replaceChildren();
   if (!record) return;
   let id = trail.at(-1);
-  if (!id) {
+  if (!id && !chatQs().length) {
     const st = stageBySlug(viewStage);
     const firstOpen = st?.questions.find((q) => !q.answered);
     if (firstOpen) id = `q:${st.slug}:${firstOpen.id}`;

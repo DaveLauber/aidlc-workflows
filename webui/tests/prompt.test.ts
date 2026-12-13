@@ -142,3 +142,17 @@ test("a reply that ends with one plain question offers it, with Yes and No", () 
 test("a reply with no question offers none", () => {
   expect(chatQuestions("● Done. The stories are written.")).toEqual([]);
 });
+
+test("'Reply \"A. …\" or \"B. …\"' offers exactly the quoted replies", () => {
+  const qs = chatQuestions(
+    [
+      "  Open questions, no longer assumptions",
+      "  - The stall limit is not yet set (Q5).",
+      "",
+      "  The only change from before is that these are now open questions instead of assumptions.",
+      "",
+      '  Reply "A. Accept assumptions" to accept this list, or "B. Convert to follow-up questions" if any item should go back for a decision.',
+    ].join("\n"),
+  );
+  expect(qs[0]?.options).toEqual(["A. Accept assumptions", "B. Convert to follow-up questions"]);
+});

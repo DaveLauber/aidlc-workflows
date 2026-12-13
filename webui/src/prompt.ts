@@ -94,6 +94,8 @@ export function chatQuestions(reply: string): ChatQuestion[] {
   });
 }
 
+const REPLY_WITH = /\b(reply|answer|type|say)\b[^"“]*["“][^"”]+["”][^"“]*\bor\b[^"“]*["“][^"”]+["”]/i;
+
 // A reply that ends by asking one plain question ("Shall I take the stage to
 // approval?") gets it as a single question, numbered 0. Status lines Claude
 // Code prints after the reply (an agent that finished) are skipped.
@@ -110,8 +112,16 @@ function lastAsk(reply: string): ChatQuestion[] {
     cur.push(l.replace(/^●\s*/, ""));
   }
   if (cur.length) paras.push(cur.join(" "));
-  const last = paras.findLast((p) => p.includes("?"));
+  // The last paragraph that asks: 'Reply "A. …" or "B. …"' gives its quoted
+  // replies as the choices, typed exactly; otherwise its last question.
+  const last = paras.findLast((p) => p.includes("?") || REPLY_WITH.test(p));
   if (!last) return [];
+  const at = last.search(REPLY_WITH);
+  if (at >= 0) {
+    const sentence = last.slice(at);
+    const quoted = [...sentence.matchAll(/["“]([^"”]{1,120})["”]/g)].map((m) => m[1] ?? "");
+    if (quoted.length >= 2 && !quoted.some((q) => /^(looks correct|request changes)$/i.test(q))) return [{ n: 0, ref: "", text: last, options: quoted }];
+  }
   const text = (last.match(/[^.?!]*\?/g) ?? []).at(-1)?.trim() ?? "";
   if (text.length < 8 || /looks correct|request changes/i.test(text)) return [];
   return [{ n: 0, ref: "", text, options: optionsOf(text) }];
