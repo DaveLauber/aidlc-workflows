@@ -25,6 +25,8 @@
       <button type="button" role="tab" data-tab="graph" aria-selected="true">Decision graph</button>
       <button type="button" role="tab" data-tab="log" aria-selected="false">Decision log</button>
     </div>
+    <div id="trail" hidden></div>
+    <div id="legend"><span class="lg q">answers</span><span class="lg r">requirements</span><span class="lg s">stories</span><span class="lg f">review findings</span><span class="lg x">⊗ contradiction</span><span class="quiet">Click an item to focus on it, a line for what links them.</span></div>
     <div id="graphWrap"><svg id="graph" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Decision graph"><title>Decision graph</title></svg></div>
     <ol id="log" hidden></ol>
   </section>
@@ -41,6 +43,15 @@
     <div id="changeList"></div>
     <textarea id="changeText" rows="3" placeholder="Your own words (optional)"></textarea>
     <div class="row"><button type="submit" value="cancel" class="btn">Back</button><button type="submit" id="changeSend" value="send" class="btn change">Send change request</button></div>
+  </form>
+</dialog>
+<dialog id="resolveDlg">
+  <form method="dialog" id="resolveForm">
+    <h3>Send this to Claude Code?</h3>
+    <p class="quiet">It is typed into Claude Code as your own reply. You can edit the words first.</p>
+    <textarea id="resolveText" rows="4"></textarea>
+    <div id="resolveNotes"></div>
+    <div class="row"><button type="submit" value="cancel" class="btn">Back</button><button type="submit" id="resolveSend" value="send" class="btn accept">Send</button></div>
   </form>
 </dialog>
 <div id="toast" role="status" hidden></div>

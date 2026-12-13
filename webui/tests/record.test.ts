@@ -37,6 +37,7 @@ test("requirements, review findings and the decision log are read", () => {
   expect(v.findings.map((f) => [f.id, f.severity, f.refs])).toEqual([
     ["R-01", "Major", ["FR3", "Q1"]],
     ["R-02", "Minor", ["FR2"]],
+    ["R-01", "Major", ["US3.1", "US2.1", "FR3"]],
   ]);
   expect(v.log[0]?.kind).toBe("STAGE_STARTED");
   expect(v.log.some((e) => e.text === "You approved: Approve" && e.stage === "intent-capture")).toBe(true);

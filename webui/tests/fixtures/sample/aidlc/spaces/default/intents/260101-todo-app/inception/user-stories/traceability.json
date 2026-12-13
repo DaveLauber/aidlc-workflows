@@ -1,0 +1,1 @@
+{ "stage": "user-stories", "coverage": [ { "id": "FR1", "status": "OK", "target": "US1.1" }, { "id": "FR3", "status": "OK", "target": "US2.1, US3.1" } ] }

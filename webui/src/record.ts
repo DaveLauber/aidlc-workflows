@@ -2,6 +2,7 @@
 // from the files the engine already writes. Read-only: nothing here writes.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
+import { buildGraph, type Graph } from "./graph.ts";
 import { type Question, readQuestionsFile } from "./questions.ts";
 
 export interface IntentRef {
@@ -77,6 +78,7 @@ export interface RecordView {
   requirements: Requirement[];
   findings: Finding[];
   log: LogEntry[];
+  graph: Graph;
   readAt: string;
 }
 
@@ -219,7 +221,7 @@ function parseFindings(text: string, stage: string, review: string): Finding[] {
       .map((c) => c.trim());
     if (cells.length < 6) continue;
     const [id, severity, location, finding, action, status] = cells as [string, string, string, string, string, string];
-    const refs = [...new Set([...`${location} ${finding} ${action}`.matchAll(/\b(N?FR\d+|Q\d+)\b/g)].map((m) => m[1] ?? ""))];
+    const refs = [...new Set([...`${location} ${finding} ${action}`.matchAll(/\b(N?FR\d+|US\d+(?:\.\d+)?|Q\d+)\b/g)].map((m) => m[1] ?? ""))];
     out.push({ id, severity, location, finding, action, status, stage, review, refs });
   }
   return out;
@@ -270,6 +272,7 @@ export function readRecord(project: string, pick?: { space: string; dir: string 
     requirements: [],
     findings: [],
     log: [],
+    graph: { nodes: [], edges: [] },
     readAt: new Date().toISOString(),
   };
   if (!intent) return view;
@@ -332,13 +335,16 @@ export function readRecord(project: string, pick?: { space: string; dir: string 
   }
   view.current = inProgress || null;
 
-  for (const f of walk(intent.path, (n) => n === "traceability.json")) {
+  const traceFiles = walk(intent.path, (n) => n === "traceability.json");
+  const requirementSources: { id: string; stage: string; sources: string[]; file: string }[] = [];
+  for (const f of traceFiles) {
     try {
       const parsed = JSON.parse(safeRead(f) ?? "{}") as { requirements?: { id?: unknown; sources?: unknown }[] };
       for (const r of parsed.requirements ?? []) {
         if (typeof r.id !== "string") continue;
         const sources = Array.isArray(r.sources) ? r.sources.filter((s): s is string => typeof s === "string") : [];
         view.requirements.push({ id: r.id, stage: basename(dirname(f)), sources });
+        requirementSources.push({ id: r.id, stage: basename(dirname(f)), sources, file: relative(project, f) });
       }
     } catch {
       /* a half-written file is read again on the next change */
@@ -356,5 +362,26 @@ export function readRecord(project: string, pick?: { space: string; dir: string 
   for (const [stage, f] of latest) {
     view.findings.push(...parseFindings(safeRead(f) ?? "", stage, relative(project, f)));
   }
+  view.graph = buildGraph({
+    project,
+    stages: view.stages,
+    requirementSources,
+    requirementFiles: walk(intent.path, (n) => n === "requirements.md"),
+    storyFiles: walk(intent.path, (n) => n === "stories.md"),
+    storyTraceFiles: traceFiles.filter((f) => /"coverage"\s*:/.test(safeRead(f) ?? "")),
+    findings: view.findings,
+    sidecars: qFiles
+      .map((f) => sidecarPath(f))
+      .filter((f) => existsSync(f))
+      .map((f) => {
+        let data: unknown = {};
+        try {
+          data = JSON.parse(safeRead(f) ?? "{}");
+        } catch {
+          /* half-written; read again on the next change */
+        }
+        return { file: relative(project, f), data };
+      }),
+  });
   return view;
 }

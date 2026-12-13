@@ -1,0 +1,327 @@
+// Turns a record's files into one graph of the person's decisions: answers,
+// requirements, stories and review findings, and the links between them, each
+// link with the file it comes from. Read-only, like record.ts.
+import { readFileSync } from "node:fs";
+import { relative } from "node:path";
+
+export type NodeKind = "q" | "r" | "s" | "f";
+
+export interface GraphNode {
+  id: string;
+  kind: NodeKind;
+  stage: string;
+  label: string;
+  title: string;
+  text: string;
+  state: string;
+}
+
+export interface Resolution {
+  label: string;
+  effects?: string;
+  recommended?: boolean;
+  message: string;
+}
+
+export interface Contradiction {
+  sideA: string;
+  sideB: string;
+  why: string;
+  resolutions: Resolution[];
+}
+
+export interface GraphEdge {
+  a: string;
+  b: string;
+  kind: "source" | "covers" | "names" | "conflict";
+  why: string;
+  src: string;
+  conflict?: Contradiction;
+}
+
+export interface Graph {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}
+
+export interface GraphInput {
+  project: string;
+  stages: { slug: string; questionsFile: string | null; questions: { id: string; title: string; answer: string; answered: boolean; chosen: string | null; detail: unknown }[] }[];
+  requirementSources: { id: string; stage: string; sources: string[]; file: string }[];
+  requirementFiles: string[];
+  storyFiles: string[];
+  storyTraceFiles: string[];
+  findings: { id: string; severity: string; finding: string; action: string; status: string; stage: string; review: string; location: string }[];
+  sidecars: { file: string; data: unknown }[];
+}
+
+const qid = (stage: string, q: string) => `q:${stage}:${q}`;
+const rid = (id: string) => `r:${id}`;
+const sid = (id: string) => `s:${id}`;
+const fid = (stage: string, id: string) => `f:${stage}:${id}`;
+
+function read(path: string): string {
+  try {
+    return readFileSync(path, "utf-8");
+  } catch {
+    return "";
+  }
+}
+
+const cells = (line: string) =>
+  line
+    .split("|")
+    .slice(1, -1)
+    .map((c) => c.trim());
+
+// A finding that says items it names contradict each other, as opposed to one
+// that is contradicted by something outside the graph.
+const SAYS_CONFLICT =
+  /contradict each other|conflict with each other|\b(?:these|both|the two|the three)\b[^.]{0,60}\b(?:conflict|contradict|disagree)/i;
+
+// "requirements:Q10" names a stage by the first word (or whole) of its slug.
+export function stageForWord(word: string, slugs: string[]): string | null {
+  return slugs.find((s) => s === word) ?? slugs.find((s) => s.split("-")[0] === word) ?? null;
+}
+
+// The ways out a finding's "Required action" offers, when it lists them as
+// "do this, or do that". One action stays one resolution.
+export function actionChoices(action: string): string[] {
+  const parts = action
+    .split(/,\s+or\s+/)
+    .map((p) => p.trim().replace(/\.$/, ""))
+    .filter((p) => p.length > 0);
+  if (parts.length < 2) return [action.trim()];
+  return parts.map((p, i) => (i === 0 ? p : p.charAt(0).toUpperCase() + p.slice(1)));
+}
+
+export function buildGraph(input: GraphInput): Graph {
+  const nodes = new Map<string, GraphNode>();
+  const edges: GraphEdge[] = [];
+  const seen = new Set<string>();
+  const slugs = input.stages.map((s) => s.slug);
+  const rel = (p: string) => relative(input.project, p);
+  const add = (n: GraphNode) => {
+    if (!nodes.has(n.id)) nodes.set(n.id, n);
+  };
+  const link = (e: GraphEdge) => {
+    if (e.a === e.b || !nodes.has(e.a) || !nodes.has(e.b)) return;
+    const key = `${e.kind}|${[e.a, e.b].sort().join("|")}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    edges.push(e);
+  };
+
+  for (const st of input.stages) {
+    for (const q of st.questions) {
+      add({
+        id: qid(st.slug, q.id),
+        kind: "q",
+        stage: st.slug,
+        label: `${st.slug.split("-")[0]} ${q.id}${q.answered ? ` → ${q.chosen ?? "answered"}` : " · open"}`,
+        title: q.title,
+        text: q.answered ? `Your answer: ${q.answer}` : "Not answered yet.",
+        state: q.answered ? "answered" : "open",
+      });
+    }
+  }
+
+  // Requirements: titles and criteria from the requirements tables.
+  for (const file of input.requirementFiles) {
+    for (const line of read(file).split(/\r?\n/)) {
+      const c = cells(line);
+      if (c.length >= 2 && /^N?FR\d+$/.test(c[0] ?? "")) {
+        const id = c[0] ?? "";
+        add({
+          id: rid(id),
+          kind: "r",
+          stage: "requirements-analysis",
+          label: id,
+          title: c[1] ?? "",
+          text: c[2] ? `Pass/fail: ${c[2]}` : "",
+          state: "",
+        });
+      }
+    }
+  }
+  for (const r of input.requirementSources) {
+    add({ id: rid(r.id), kind: "r", stage: r.stage, label: r.id, title: "", text: "", state: "" });
+  }
+
+  // Stories: "### US9.1: Title [Must] [FR14]".
+  const storyIds: string[] = [];
+  for (const file of input.storyFiles) {
+    const lines = read(file).split(/\r?\n/);
+    lines.forEach((line, i) => {
+      const m = /^#{2,4}\s+(US\d+(?:\.\d+)?):\s*(.*)$/.exec(line);
+      if (!m) return;
+      const id = m[1] ?? "";
+      const head = m[2] ?? "";
+      const body: string[] = [];
+      for (let k = i + 1; k < lines.length && !/^#{1,4}\s/.test(lines[k] ?? ""); k++) {
+        if ((lines[k] ?? "").trim() !== "") body.push((lines[k] ?? "").trim());
+      }
+      storyIds.push(id);
+      add({
+        id: sid(id),
+        kind: "s",
+        stage: "user-stories",
+        label: id,
+        title: head.replace(/\s*\[[^\]]*\]/g, "").trim(),
+        text: body.join("\n"),
+        state: /\[Must\]/.test(head) ? "must" : "",
+      });
+      for (const ref of head.match(/\bN?FR\d+\b/g) ?? []) {
+        add({ id: rid(ref), kind: "r", stage: "requirements-analysis", label: ref, title: "", text: "", state: "" });
+        link({ a: rid(ref), b: sid(id), kind: "covers", why: `${id} is a story that delivers ${ref}.`, src: rel(file) });
+      }
+    });
+  }
+  for (const file of input.storyTraceFiles) {
+    try {
+      const t = JSON.parse(read(file)) as { coverage?: { id?: unknown; target?: unknown }[] };
+      for (const c of t.coverage ?? []) {
+        if (typeof c.id !== "string" || typeof c.target !== "string") continue;
+        for (const s of c.target.match(/\bUS\d+(?:\.\d+)?\b/g) ?? []) {
+          link({ a: rid(c.id), b: sid(s), kind: "covers", why: `${s} is a story that delivers ${c.id}.`, src: rel(file) });
+        }
+      }
+    } catch {
+      /* half-written; read again on the next change */
+    }
+  }
+
+  // Requirement sources: which answers each requirement rests on.
+  for (const r of input.requirementSources) {
+    for (const s of r.sources) {
+      const m = /^([a-z-]+):(Q\d+)$/.exec(s);
+      const stage = m ? stageForWord(m[1] ?? "", slugs) : null;
+      if (!m || !stage) continue;
+      const q = nodes.get(qid(stage, m[2] ?? ""));
+      link({
+        a: qid(stage, m[2] ?? ""),
+        b: rid(r.id),
+        kind: "source",
+        why: `${r.id} rests on your answer to ${stage} ${m[2]}${q && q.state === "answered" ? ` (${q.text.replace(/^Your answer: /, "")})` : ""}.`,
+        src: r.file,
+      });
+    }
+  }
+
+  // A short story reference ("US18") means that story's first part.
+  const storyRef = (ref: string) => (storyIds.includes(ref) ? ref : (storyIds.find((s) => s.startsWith(`${ref}.`)) ?? null));
+
+  for (const f of input.findings) {
+    const id = fid(f.stage, f.id);
+    add({ id, kind: "f", stage: f.stage, label: `${f.id} ${f.severity}`, title: f.finding, text: f.action, state: f.severity });
+    const named: string[] = [];
+    for (const ref of new Set(`${f.location} ${f.finding} ${f.action}`.match(/\b(?:N?FR\d+|US\d+(?:\.\d+)?|Q\d+)\b/g) ?? [])) {
+      let target: string | null = null;
+      if (/^N?FR/.test(ref)) target = rid(ref);
+      else if (ref.startsWith("US")) {
+        const s = storyRef(ref);
+        target = s ? sid(s) : null;
+      } else target = qid(f.stage, ref);
+      if (!target || !nodes.has(target)) continue;
+      named.push(target);
+      link({ a: id, b: target, kind: "names", why: `Finding ${f.id} names ${nodes.get(target)?.label}.`, src: f.review });
+    }
+    // A finding that says two items contradict each other draws the ⊗ between the first two it names.
+    if (SAYS_CONFLICT.test(f.finding)) {
+      const pair = pickPair(named);
+      if (pair) {
+        const [a, b] = pair;
+        link({
+          a,
+          b,
+          kind: "conflict",
+          why: f.finding,
+          src: `${f.review} (finding ${f.id}, ${f.severity})`,
+          conflict: {
+            sideA: nodes.get(a)?.title ?? "",
+            sideB: nodes.get(b)?.title ?? "",
+            why: f.finding,
+            resolutions: actionChoices(f.action).map((choice) => ({
+              label: choice,
+              message: `Please resolve review finding ${f.id} (${f.stage}) with this choice: ${choice}.`,
+            })),
+          },
+        });
+      }
+    }
+  }
+
+  // Contradictions and option conflicts the agent wrote into the decisions files.
+  for (const sc of input.sidecars) {
+    const stage = input.stages.find((s) => s.questionsFile && sc.file.startsWith(s.questionsFile.replace(/\.md$/, "")))?.slug ?? "";
+    const data = sc.data as {
+      questions?: Record<string, { conflicts?: { with?: string; note?: string; option?: string; resolutions?: Resolution[] }[] }>;
+      contradictions?: { between?: string[]; finding?: string; why?: string; sides?: string[]; resolutions?: Resolution[] }[];
+    };
+    const resolve = (ref: string): string | null => {
+      const m = /^([a-z-]+):(Q\d+)$/.exec(ref);
+      if (m) {
+        const st = stageForWord(m[1] ?? "", slugs);
+        return st ? qid(st, m[2] ?? "") : null;
+      }
+      if (/^Q\d+$/.test(ref)) return qid(stage, ref);
+      if (/^N?FR\d+$/.test(ref)) return rid(ref);
+      if (/^US\d/.test(ref)) {
+        const s = storyRef(ref);
+        return s ? sid(s) : null;
+      }
+      return null;
+    };
+    for (const [q, d] of Object.entries(data.questions ?? {})) {
+      const a = qid(stage, q);
+      const node = nodes.get(a);
+      for (const c of d.conflicts ?? []) {
+        const b = resolve(c.with ?? "");
+        if (!b) continue;
+        // An option's conflict counts while that option is chosen, or before any answer.
+        const answer = node?.label.match(/→ (\S+)$/)?.[1];
+        if (c.option && node?.state === "answered" && answer !== c.option) continue;
+        link({
+          a,
+          b,
+          kind: "conflict",
+          why: c.note ?? "",
+          src: sc.file,
+          conflict: {
+            sideA: c.option ? `Option ${c.option} of ${q}` : (node?.title ?? q),
+            sideB: nodes.get(b)?.title || nodes.get(b)?.text || "",
+            why: c.note ?? "",
+            resolutions: c.resolutions ?? [],
+          },
+        });
+      }
+    }
+    for (const c of data.contradictions ?? []) {
+      const [x, y] = (c.between ?? []).map(resolve);
+      if (!x || !y) continue;
+      link({
+        a: x,
+        b: y,
+        kind: "conflict",
+        why: c.why ?? "",
+        src: `${sc.file}${c.finding ? ` (finding ${c.finding})` : ""}`,
+        conflict: {
+          sideA: c.sides?.[0] ?? nodes.get(x)?.title ?? "",
+          sideB: c.sides?.[1] ?? nodes.get(y)?.title ?? "",
+          why: c.why ?? "",
+          resolutions: c.resolutions ?? [],
+        },
+      });
+    }
+  }
+  return { nodes: [...nodes.values()], edges };
+}
+
+// Prefer two items of the same kind (two stories, two requirements).
+function pickPair(named: string[]): [string, string] | null {
+  for (const k of ["s:", "r:", "q:"]) {
+    const same = named.filter((n) => n.startsWith(k));
+    if (same.length >= 2) return [same[0] ?? "", same[1] ?? ""];
+  }
+  return named.length >= 2 ? [named[0] ?? "", named[1] ?? ""] : null;
+}

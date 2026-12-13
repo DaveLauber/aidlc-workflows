@@ -25,7 +25,6 @@ let prompt = { kind: "none" };
 let session = { running: false };
 let picked = null; // {space, dir}
 let viewStage = null; // stage slug shown in the graph
-let selected = null; // {type, id, stage}
 
 async function api(path, body) {
   const res = await fetch(path, {
@@ -65,14 +64,6 @@ function stageBySlug(slug) {
 }
 function currentStage() {
   return stageBySlug(record?.current);
-}
-
-// "requirements:Q10" names a stage by the first word of its slug.
-function resolveSource(src) {
-  const m = /^([a-z-]+):(Q\d+)$/.exec(src);
-  if (!m || !record) return null;
-  const stage = record.stages.find((s) => s.slug === m[1] || s.slug.startsWith(`${m[1]}-`) || s.slug.split("-")[0] === m[1]);
-  return stage ? { stage: stage.slug, q: m[2] } : null;
 }
 
 function renderAll() {
@@ -122,7 +113,7 @@ function renderStages() {
     nav.append(
       el(
         "button",
-        { class: s.status, "aria-current": s.slug === viewStage ? "true" : "false", title: `${s.number} ${s.slug} (${s.status})`, onclick: () => { viewStage = s.slug; selected = null; renderAll(); } },
+        { class: s.status, "aria-current": s.slug === viewStage ? "true" : "false", title: `${s.number} ${s.slug} (${s.status})`, onclick: () => { viewStage = s.slug; trail = []; selEdge = null; renderAll(); } },
         el("span", { class: "dot" }),
         el("span", {}, s.slug),
         count,
@@ -132,190 +123,266 @@ function renderStages() {
 }
 
 // ---------- graph ----------
-// Columns: this stage's questions | requirements they feed | review findings on those requirements.
-// Earlier answers that the same requirements rest on join the first column.
-function graphModel() {
-  const stage = stageBySlug(viewStage);
-  if (!stage) return null;
-  const qNodes = new Map();
-  const addQ = (st, q) => {
-    const key = `${st.slug}:${q.id}`;
-    if (!qNodes.has(key)) qNodes.set(key, { key, stage: st.slug, q, own: st.slug === stage.slug });
-    return key;
-  };
-  for (const q of stage.questions) addQ(stage, q);
-  const reqs = [];
-  const edges = [];
-  for (const r of record.requirements) {
-    const hits = r.sources.map(resolveSource).filter(Boolean);
-    if (!hits.some((h) => h.stage === stage.slug) && r.stage !== stage.slug) continue;
-    reqs.push(r);
-    for (const h of hits) {
-      const st = stageBySlug(h.stage);
-      const q = st?.questions.find((x) => x.id === h.q);
-      if (!q) continue;
-      edges.push({ from: addQ(st, q), to: `req:${r.id}` });
-    }
+// Without a focus the graph shows one stage: its own items and what they link to.
+// Clicking an item focuses it: the item, what it links to (full colour) and the
+// next ring out (faded). The trail above the graph walks back.
+let trail = []; // focused node ids, oldest first
+let selEdge = null; // index into record.graph.edges
+const COL = { q: 0, r: 1, s: 2, f: 3 };
+const HEADS = ["ANSWERS", "REQUIREMENTS", "STORIES", "REVIEW FINDINGS"];
+const KIND_NAME = { q: "question", r: "requirement", s: "story", f: "review finding" };
+
+function gnode(id) {
+  return record?.graph.nodes.find((n) => n.id === id) || null;
+}
+function neighbours(id) {
+  const out = [];
+  for (const e of record.graph.edges) {
+    if (e.a === id) out.push(e.b);
+    else if (e.b === id) out.push(e.a);
   }
-  const reqIds = new Set(reqs.map((r) => r.id));
-  const finds = record.findings.filter((f) => f.stage === stage.slug || f.refs.some((x) => reqIds.has(x)));
-  for (const f of finds) {
-    for (const ref of f.refs) {
-      if (reqIds.has(ref)) edges.push({ from: `req:${ref}`, to: `find:${f.stage}:${f.id}` });
-      else if (/^Q\d+$/.test(ref) && qNodes.has(`${f.stage}:${ref}`)) edges.push({ from: `${f.stage}:${ref}`, to: `find:${f.stage}:${f.id}` });
-    }
+  return out;
+}
+
+function graphView() {
+  const focus = trail.at(-1);
+  if (focus && gnode(focus)) {
+    const ring1 = new Set(neighbours(focus));
+    ring1.delete(focus);
+    const ring2 = new Set();
+    for (const n of ring1) for (const m of neighbours(n)) if (m !== focus && !ring1.has(m) && ring2.size < 30) ring2.add(m);
+    return { focus, strong: new Set([focus, ...ring1]), faint: ring2 };
   }
-  const bad = [];
-  for (const n of qNodes.values()) {
-    for (const c of liveConflicts(n.q)) {
-      const h = resolveSource(c.with);
-      if (!h) continue;
-      const st = stageBySlug(h.stage);
-      const q = st?.questions.find((x) => x.id === h.q);
-      if (q) bad.push({ from: n.key, to: addQ(st, q), note: c.note });
-    }
+  const own = record.graph.nodes.filter((n) => n.stage === viewStage).map((n) => n.id);
+  const strong = new Set(own);
+  const faint = new Set();
+  for (const id of own) for (const m of neighbours(id)) if (!strong.has(m)) faint.add(m);
+  return { focus: null, strong, faint };
+}
+
+function renderTrail() {
+  const t = $("trail");
+  t.replaceChildren();
+  if (!trail.length) {
+    t.hidden = true;
+    return;
   }
-  const qs = [...qNodes.values()].sort((a, b) => (a.own === b.own ? 0 : a.own ? -1 : 1));
-  return { stage, qs, reqs, finds, edges, bad };
+  t.hidden = false;
+  t.append(el("button", { type: "button", class: "crumb", onclick: () => focusOn(null) }, `Whole ${viewStage || "stage"}`));
+  trail.forEach((id, i) => {
+    t.append(el("span", { class: "sep" }, "›"));
+    t.append(el("button", { type: "button", class: `crumb${i === trail.length - 1 ? " cur" : ""}`, onclick: () => focusOn(id) }, gnode(id)?.label || id));
+  });
+}
+
+function focusOn(id) {
+  selEdge = null;
+  if (id === null) trail = [];
+  else {
+    const i = trail.indexOf(id);
+    trail = i >= 0 ? trail.slice(0, i + 1) : [...trail, id];
+  }
+  renderGraph();
+  renderCard();
 }
 
 function renderGraph() {
   const svg = $("graph");
   svg.replaceChildren();
-  svg.classList.remove("dim");
-  const m = record && graphModel();
-  if (!m) {
+  renderTrail();
+  if (!record?.graph.nodes.length) {
     svg.setAttribute("width", 600);
     svg.setAttribute("height", 80);
     const t = sv("text", { x: 20, y: 40 });
-    t.textContent = record?.intent ? "Pick a stage on the left." : "No AI-DLC record in this project yet. Start Claude Code and run /aidlc.";
+    t.textContent = record?.intent ? "Nothing to show for this stage yet." : "No AI-DLC record in this project yet. Start Claude Code and run /aidlc.";
     svg.append(t);
     return;
   }
-  const W = [280, 110, 270];
-  const X = [16, 16 + W[0] + 50, 16 + W[0] + 50 + W[1] + 50];
-  const H = 30;
-  const GAP = 8;
+  const v = graphView();
+  const shown = [...v.strong, ...v.faint].map(gnode).filter(Boolean);
+  const order = (n) => (n.id === v.focus ? 0 : v.strong.has(n.id) ? 1 : 2);
+  shown.sort((a, b) => order(a) - order(b));
+  const W = 184;
+  const H = 44;
+  const GAP = 16;
+  const X = [10, 226, 442, 658];
   const top = 34;
+  const cnt = [0, 0, 0, 0];
   const pos = new Map();
-  const col = (items, c, label) => {
-    const head = sv("text", { x: X[c], y: 20, class: "head" });
-    head.textContent = label;
-    svg.append(head);
-    items.forEach((it, i) => {
-      pos.set(it.key, { x: X[c], y: top + i * (H + GAP), w: W[c], it });
-    });
-  };
-  col(m.qs.map((n) => ({ key: n.key, kind: "q", n })), 0, `QUESTIONS · ${m.stage.slug}`);
-  col(m.reqs.map((r) => ({ key: `req:${r.id}`, kind: "r", r })), 1, "REQUIREMENTS");
-  col(m.finds.map((f) => ({ key: `find:${f.stage}:${f.id}`, kind: "f", f })), 2, "REVIEW FINDINGS");
-  const rows = Math.max(m.qs.length, m.reqs.length, m.finds.length, 1);
-  svg.setAttribute("width", X[2] + W[2] + 20);
-  svg.setAttribute("height", top + rows * (H + GAP) + 10);
+  for (const n of shown) {
+    const c = COL[n.kind];
+    pos.set(n.id, { x: X[c], y: top + cnt[c]++ * (H + GAP), n });
+  }
+  HEADS.forEach((h, i) => {
+    const t = sv("text", { x: X[i], y: 20, class: "head" });
+    t.textContent = h;
+    svg.append(t);
+  });
+  svg.setAttribute("width", X[3] + W + 20);
+  svg.setAttribute("height", top + Math.max(...cnt, 1) * (H + GAP) + 10);
 
-  const edgeEls = [];
-  const line = (a, b, cls, title) => {
-    const p = pos.get(a);
-    const q = pos.get(b);
+  record.graph.edges.forEach((e, i) => {
+    const p = pos.get(e.a);
+    const q = pos.get(e.b);
     if (!p || !q) return;
+    // Lines between two items of the outer ring are left out: they are a step away from what is in focus.
+    if (v.faint.has(e.a) && v.faint.has(e.b)) return;
+    const bad = e.kind === "conflict";
+    const near = v.focus ? e.a === v.focus || e.b === v.focus : v.strong.has(e.a) && v.strong.has(e.b);
     let d;
+    let mx;
+    let my;
     if (p.x === q.x) {
-      const x = p.x + p.w;
-      d = `M${x} ${p.y + H / 2} C${x + 40} ${p.y + H / 2} ${x + 40} ${q.y + H / 2} ${x} ${q.y + H / 2}`;
+      const x = p.x + W;
+      d = `M${x} ${p.y + H / 2} C${x + 55} ${p.y + H / 2} ${x + 55} ${q.y + H / 2} ${x} ${q.y + H / 2}`;
+      mx = x + 41;
+      my = (p.y + q.y) / 2 + H / 2;
     } else {
-      const x1 = p.x + p.w;
-      const x2 = q.x;
-      const mx = (x1 + x2) / 2;
-      d = `M${x1} ${p.y + H / 2} C${mx} ${p.y + H / 2} ${mx} ${q.y + H / 2} ${x2} ${q.y + H / 2}`;
+      const [L, R] = p.x < q.x ? [p, q] : [q, p];
+      const x1 = L.x + W;
+      const x2 = R.x;
+      const m = (x1 + x2) / 2;
+      d = `M${x1} ${L.y + H / 2} C${m} ${L.y + H / 2} ${m} ${R.y + H / 2} ${x2} ${R.y + H / 2}`;
+      mx = m;
+      my = (L.y + R.y) / 2 + H / 2;
     }
-    const path = sv("path", { d, class: `edge ${cls}` });
-    if (title) {
-      const t = sv("title");
-      t.textContent = title;
-      path.append(t);
+    const hit = sv("path", { d, class: "hit" });
+    const tip = sv("title");
+    tip.textContent = `${gnode(e.a)?.label} – ${gnode(e.b)?.label}: ${e.kind === "conflict" ? "contradiction" : e.kind}. Click for details.`;
+    hit.append(tip);
+    hit.addEventListener("click", () => edgeCard(i));
+    svg.append(hit);
+    svg.append(sv("path", { d, class: `edge${near && !bad ? " near" : ""}${bad ? " bad" : ""}${selEdge === i ? " sel" : ""}` }));
+    if (bad) {
+      const x = sv("g", { class: "xmark", transform: `translate(${mx},${my})` });
+      x.append(sv("circle", { r: 10 }));
+      x.append(sv("path", { d: "M-4 -4L4 4M4 -4L-4 4" }));
+      const t2 = sv("title");
+      t2.textContent = "Contradiction. Click for details.";
+      x.append(t2);
+      x.addEventListener("click", () => edgeCard(i));
+      svg.append(x);
     }
-    path.dataset.a = a;
-    path.dataset.b = b;
-    svg.append(path);
-    edgeEls.push(path);
-  };
-  for (const e of m.edges) line(e.from, e.to, "");
-  for (const e of m.bad) line(e.from, e.to, "bad", e.note);
+  });
 
   const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-  for (const [key, p] of pos) {
-    const it = p.it;
-    let cls = "node";
-    let label = "";
-    if (it.kind === "q") {
-      const q = it.n.q;
-      cls += ` q ${q.answered ? "answered" : "open"}`;
-      const ans = q.answered ? (q.chosen ? ` → ${q.chosen}` : " → answered") : " · open";
-      const pre = it.n.own ? "" : `${it.n.stage.split("-")[0]} `;
-      label = `${pre}${q.id}${ans}  ${q.title}`;
-    } else if (it.kind === "r") {
-      cls += " r";
-      label = it.r.id;
-    } else {
-      cls += ` f ${it.f.severity}`;
-      label = `${it.f.id} ${it.f.severity}: ${it.f.finding}`;
-    }
-    const g = sv("g", { class: cls, transform: `translate(${p.x},${p.y})`, tabindex: "0" });
-    g.dataset.key = key;
-    g.append(sv("rect", { width: p.w, height: H }));
-    const t = sv("text", { x: 9, y: 19 });
-    t.textContent = clip(label, Math.floor(p.w / 6.6));
-    g.append(t);
+  for (const [id, p] of pos) {
+    const n = p.n;
+    const g = sv("g", { class: `node ${n.kind} ${n.state}${id === v.focus ? " focus" : ""}${v.faint.has(id) ? " faint" : ""}`, transform: `translate(${p.x},${p.y})`, tabindex: "0" });
+    g.dataset.id = id;
+    g.append(sv("rect", { width: W, height: H, rx: 8 }));
+    const a = sv("text", { x: 10, y: 18, class: "lbl" });
+    a.textContent = clip(n.kind === "f" && n.stage !== (gnode(v.focus)?.stage || viewStage) ? `${n.label} · ${n.stage.split("-")[0]}` : n.label, 29);
+    const b = sv("text", { x: 10, y: 34 });
+    b.textContent = clip(n.title || n.text, 29);
+    g.append(a, b);
     const tip = sv("title");
-    tip.textContent = label;
+    tip.textContent = `${n.label}: ${n.title}`;
     g.append(tip);
-    const isSel = selected && selKey(selected) === key;
-    if (isSel) g.classList.add("sel");
-    g.addEventListener("click", () => {
-      if (it.kind === "q") selected = { type: "q", stage: it.n.stage, id: it.n.q.id };
-      else if (it.kind === "r") selected = { type: "r", id: it.r.id };
-      else selected = { type: "f", stage: it.f.stage, id: it.f.id };
-      renderGraph();
-      renderCard();
+    g.addEventListener("click", () => focusOn(id));
+    g.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") focusOn(id);
     });
-    g.addEventListener("keydown", (ev) => { if (ev.key === "Enter") g.dispatchEvent(new Event("click")); });
-    g.addEventListener("mouseenter", () => highlight(svg, edgeEls, key));
-    g.addEventListener("mouseleave", () => highlight(svg, edgeEls, selected ? selKey(selected) : null));
+    g.addEventListener("mouseenter", () => hover(id));
+    g.addEventListener("mouseleave", () => hover(null));
     svg.append(g);
   }
-  highlight(svg, edgeEls, selected ? selKey(selected) : null);
 }
 
-function selKey(s) {
-  return s.type === "q" ? `${s.stage}:${s.id}` : s.type === "r" ? `req:${s.id}` : `find:${s.stage}:${s.id}`;
+// Hovering an item lights it in the graph and in the side card at once.
+function hover(id) {
+  for (const x of document.querySelectorAll(".hl")) x.classList.remove("hl");
+  if (!id) return;
+  for (const x of document.querySelectorAll("[data-id]")) if (x.dataset.id === id) x.classList.add("hl");
 }
 
-function highlight(svg, edges, key) {
-  for (const e of edges) e.classList.remove("hot");
-  for (const n of svg.querySelectorAll(".node")) n.classList.remove("lit");
-  if (!key) {
-    svg.classList.remove("dim");
-    return;
-  }
-  svg.classList.add("dim");
-  const lit = new Set([key]);
-  // Two hops either way, so a question lights its requirements and their findings.
-  for (let round = 0; round < 2; round++) {
-    for (const e of edges) {
-      if (lit.has(e.dataset.a) || lit.has(e.dataset.b)) {
-        e.classList.add("hot");
-        lit.add(e.dataset.a);
-        lit.add(e.dataset.b);
-      }
+// A button in the side card that goes to an item.
+function itemButton(id, note) {
+  const n = gnode(id);
+  if (!n) return null;
+  const b = el("button", { type: "button", class: "item", onclick: () => focusOn(id) }, el("strong", {}, n.label), " ", n.title, note ? el("small", {}, note) : null);
+  b.dataset.id = id;
+  b.addEventListener("mouseenter", () => hover(id));
+  b.addEventListener("mouseleave", () => hover(null));
+  return b;
+}
+
+function connectedList(id) {
+  const rows = [];
+  record.graph.edges.forEach((e, i) => {
+    if (e.a !== id && e.b !== id) return;
+    const other = e.a === id ? e.b : e.a;
+    const what = e.kind === "conflict" ? "contradicts" : e.kind === "source" ? (e.a === id ? "shapes" : "rests on") : e.kind === "covers" ? (e.a === id ? "delivered by" : "delivers") : e.a === id ? "names" : "named by";
+    const b = itemButton(other, what);
+    if (!b) return;
+    if (e.kind === "conflict") {
+      b.classList.add("bad");
+      b.onclick = () => edgeCard(i);
     }
-  }
-  if (lit.size === 1) svg.classList.remove("dim");
-  for (const n of svg.querySelectorAll(".node")) if (lit.has(n.dataset.key)) n.classList.add("lit");
+    rows.push(b);
+  });
+  return rows.length ? [el("div", { class: "tag", style: "margin-top:14px" }, "Connected, click to go there"), el("div", { class: "items" }, rows)] : [];
 }
 
-// A conflict tied to one option counts while that option is chosen, or before any answer.
 function liveConflicts(q) {
   return (q.detail?.conflicts || []).filter((c) => !c.option || !q.answered || q.chosen === c.option);
+}
+
+// ---------- line details ----------
+function edgeCard(i) {
+  selEdge = i;
+  renderGraph();
+  const e = record.graph.edges[i];
+  const card = $("card");
+  card.replaceChildren();
+  const A = gnode(e.a);
+  const B = gnode(e.b);
+  if (e.kind !== "conflict") {
+    const name = { source: "rests on an answer", covers: "delivered by a story", names: "named by a review finding" }[e.kind];
+    card.append(el("div", { class: "tag" }, `link · ${name}`), el("h2", {}, `${A.label} → ${B.label}`), el("p", {}, e.why), itemButton(e.a), itemButton(e.b), el("p", { class: "src" }, `From: ${e.src}`));
+    return;
+  }
+  const c = e.conflict;
+  card.append(
+    el("div", { class: "tag" }, "contradiction"),
+    el("h2", {}, `${A.label} ⊗ ${B.label}`),
+    el("p", {}, c.why),
+    el("div", { class: "quote" }, c.sideA || A.title),
+    itemButton(e.a),
+    el("div", { class: "quote" }, c.sideB || B.title),
+    itemButton(e.b),
+    el("p", { class: "src" }, `Found in: ${e.src}`),
+  );
+  resolutionList(card, c.resolutions, [e.a, e.b]);
+}
+
+function resolutionList(card, resolutions, touches) {
+  if (!resolutions?.length) return;
+  card.append(el("div", { class: "tag", style: "margin-top:12px" }, "Ways to resolve it, click one to have Claude Code do it"));
+  for (const r of resolutions) {
+    card.append(
+      el(
+        "button",
+        { type: "button", class: `fix${r.recommended ? " rec" : ""}`, onclick: () => openResolve(r, touches) },
+        el("strong", {}, r.label),
+        r.recommended ? el("span", { class: "b-rec" }, "recommended") : null,
+        r.effects ? el("div", { class: "eff" }, r.effects) : null,
+      ),
+    );
+  }
+}
+
+// The confirm step before a resolution is typed into Claude Code as the person's turn.
+function openResolve(r, touches) {
+  const notes = $("resolveNotes");
+  notes.replaceChildren();
+  $("resolveText").value = r.message;
+  const done = [...new Set(touches.map((id) => gnode(id)?.stage).filter((s) => s && stageBySlug(s)?.status === "done"))];
+  if (done.length) notes.append(el("p", { class: "box note" }, `This touches ${done.join(" and ")}, which you already approved. AI-DLC will go back to it, change it, and ask you to approve it again before it returns to ${record.current || "the current stage"}.`));
+  if (!session.running) notes.append(el("p", { class: "box bad" }, "Claude Code is not running. Start it first."));
+  else if (prompt.kind !== "input") notes.append(el("p", { class: "box note" }, prompt.kind === "busy" ? "Claude Code is busy. Send works once it waits for you." : "Claude Code is showing a choice. Answer it first, then send."));
+  $("resolveSend").disabled = !session.running || prompt.kind !== "input";
+  $("resolveDlg").showModal();
 }
 
 // ---------- log ----------
@@ -333,24 +400,49 @@ function renderLog() {
 function renderCard() {
   const card = $("card");
   card.replaceChildren();
-  if (!record || !selected) {
+  if (!record) return;
+  let id = trail.at(-1);
+  if (!id) {
     const st = stageBySlug(viewStage);
     const firstOpen = st?.questions.find((q) => !q.answered);
-    if (firstOpen) {
-      selected = { type: "q", stage: st.slug, id: firstOpen.id };
+    if (firstOpen) id = `q:${st.slug}:${firstOpen.id}`;
+  }
+  const n = id && gnode(id);
+  if (!n) {
+    card.append(el("p", { class: "quiet" }, "Click an answer, requirement, story or finding to focus on it. Click a line to see what links them."));
+    return;
+  }
+  if (n.kind === "q") {
+    const [, stage, qId] = n.id.split(":");
+    questionCard(card, stage, qId);
+  } else {
+    card.append(el("div", { class: "tag" }, `${KIND_NAME[n.kind]} · ${n.stage}${n.kind === "f" ? ` · ${record.findings.find((f) => `f:${f.stage}:${f.id}` === n.id)?.status || ""}` : ""}`));
+    card.append(el("h2", {}, n.label, n.kind === "f" ? "" : ""));
+    if (n.kind === "f") {
+      card.append(el("p", {}, n.title), el("div", { class: "box why" }, el("strong", {}, "Required action: "), n.text));
     } else {
-      card.append(el("p", { class: "quiet" }, "Click a question, requirement or finding to see its details."));
-      return;
+      card.append(el("p", { class: "lead" }, n.title));
+      if (n.text) card.append(el("p", { class: "ctx" }, n.text.replace(/\*\*/g, "")));
+    }
+    if (n.kind === "f") {
+      const f = record.findings.find((x) => `f:${x.stage}:${x.id}` === n.id);
+      if (f) {
+        const parts = f.action.split(/,\s+or\s+/);
+        const resolutions = (parts.length > 1 ? parts : [f.action]).map((p, i) => {
+          const t = p.trim().replace(/\.$/, "");
+          const label = i === 0 ? t : t.charAt(0).toUpperCase() + t.slice(1);
+          return { label, message: `Please resolve review finding ${f.id} (${f.stage}) with this choice: ${label}.` };
+        });
+        resolutionList(card, resolutions, neighbours(n.id));
+      }
     }
   }
-  if (selected.type === "q") return questionCard(card);
-  if (selected.type === "r") return requirementCard(card);
-  return findingCard(card);
+  card.append(...connectedList(n.id));
 }
 
-function questionCard(card) {
-  const st = stageBySlug(selected.stage);
-  const q = st?.questions.find((x) => x.id === selected.id);
+function questionCard(card, stageSlug, qId) {
+  const st = stageBySlug(stageSlug);
+  const q = st?.questions.find((x) => x.id === qId);
   if (!q) return card.append(el("p", { class: "quiet" }, "This question is no longer in the file."));
   const d = q.detail || {};
   const put = (...kids) => card.append(...kids.filter((k) => k !== null && k !== undefined && k !== false));
@@ -366,18 +458,12 @@ function questionCard(card) {
     const od = d.options?.[o.key] || {};
     const rec = d.recommendation === o.key;
     const chosen = q.chosen === o.key;
-    const list = [
-      ...(od.pros || []).map((x) => el("li", { class: "pro" }, x)),
-      ...(od.cons || []).map((x) => el("li", { class: "con" }, x)),
-      ...(od.changes || []).map((x) => el("li", { class: "chg" }, x)),
-    ];
+    const list = [...(od.pros || []).map((x) => el("li", { class: "pro" }, x)), ...(od.cons || []).map((x) => el("li", { class: "con" }, x)), ...(od.changes || []).map((x) => el("li", { class: "chg" }, x))];
     let other = null;
     if (o.key === "X") other = el("input", { placeholder: "Your own words", value: chosen ? q.answer.replace(/^X[.:)]?\s*/, "") : "" });
-    const pick = canWrite
-      ? el("button", { class: "btn pick", onclick: () => answer(st, q, o.key, other ? other.value : undefined) }, chosen ? "Chosen" : q.answered ? "Change to this" : "Choose")
-      : null;
+    const pick = canWrite ? el("button", { type: "button", class: "btn pick", onclick: () => answer(st, q, o.key, other ? other.value : undefined) }, chosen ? "Chosen" : q.answered ? "Change to this" : "Choose") : null;
     if (pick && chosen && o.key !== "X") pick.disabled = true;
-    card.append(
+    put(
       el(
         "div",
         { class: `opt${chosen ? " chosen" : ""}${rec ? " rec" : ""}` },
@@ -390,52 +476,17 @@ function questionCard(card) {
     );
   }
   if (q.answered && !q.chosen) put(el("div", { class: "box why" }, el("strong", {}, "Your answer: "), q.answer));
-  if (!q.detail && q.options.length && q.id !== "Summary") {
-    put(el("div", { class: "box note" }, "No pros and cons were written for this question. With the webui-decisions plugin on, the agent writes them next to every questions file."));
-  }
+  if (!q.detail && q.options.length && q.id !== "Summary") put(el("div", { class: "box note" }, "No pros and cons were written for this question. With the webui-decisions plugin on, the agent writes them next to every questions file."));
   if (!canWrite && st.status === "done") put(el("p", { class: "quiet" }, "This stage is approved. To change an answer, ask Claude Code to go back to it."));
-  const reqs = record.requirements.filter((r) => r.sources.some((s) => { const h = resolveSource(s); return h && h.stage === st.slug && h.q === q.id; }));
-  if (reqs.length) {
-    put(el("p", {}, el("strong", {}, "Shapes: "), ...reqs.map((r, i) => [i ? ", " : "", el("button", { class: "linkish", onclick: () => { selected = { type: "r", id: r.id }; renderGraph(); renderCard(); } }, r.id)])));
-  }
-}
-
-function requirementCard(card) {
-  const r = record.requirements.find((x) => x.id === selected.id);
-  if (!r) return;
-  card.append(el("div", { class: "tag" }, `requirement · ${r.stage}`), el("h2", {}, r.id), el("p", { class: "quiet" }, "Rests on these answers:"));
-  for (const s of r.sources) {
-    const h = resolveSource(s);
-    const q = h && stageBySlug(h.stage)?.questions.find((x) => x.id === h.q);
-    card.append(el("div", {}, q ? el("button", { class: "linkish", onclick: () => { selected = { type: "q", stage: h.stage, id: h.q }; renderGraph(); renderCard(); } }, `${h.stage} ${q.id}: ${q.title}`) : s, q ? el("span", { class: "quiet" }, ` → ${q.answer || "open"}`) : null));
-  }
-  const fs = record.findings.filter((f) => f.refs.includes(r.id));
-  if (fs.length) card.append(el("p", {}, el("strong", {}, "Review findings: ")), ...fs.map((f) => el("div", {}, el("button", { class: "linkish", onclick: () => { selected = { type: "f", stage: f.stage, id: f.id }; renderGraph(); renderCard(); } }, `${f.id}`), " ", el("span", { class: `sev ${f.severity}` }, f.severity), ` ${f.finding.slice(0, 120)}…`)));
-}
-
-function findingCard(card) {
-  const f = record.findings.find((x) => x.stage === selected.stage && x.id === selected.id);
-  if (!f) return;
-  card.append(
-    el("div", { class: "tag" }, `review finding · ${f.stage} · ${f.status}`),
-    el("h2", {}, f.id, " ", el("span", { class: `sev ${f.severity}` }, f.severity)),
-    el("p", {}, f.finding),
-    el("div", { class: "box why" }, el("strong", {}, "Required action: "), f.action),
-    el("p", { class: "quiet" }, f.location),
-  );
-  if (session.running) {
-    card.append(el("button", { class: "btn change", onclick: () => openChange([`Please address ${f.id}: ${f.action}`]) }, "Ask Claude Code to fix this"));
-  }
 }
 
 async function answer(st, q, key, other) {
   try {
     const res = await api("/api/answer", { ...(record.intent ? { space: record.intent.space, dir: record.intent.dir } : {}), file: st.questionsFile, question: q.id, key, other, expected: q.answer });
     toast(`${q.id}: wrote "${res.written}" into the questions file.`);
-    // Move on to the next open question of the same stage.
     await loadRecord();
     const next = stageBySlug(st.slug)?.questions.find((x) => !x.answered);
-    if (next) { selected = { type: "q", stage: st.slug, id: next.id }; renderGraph(); renderCard(); }
+    if (next) focusOn(`q:${st.slug}:${next.id}`);
   } catch (e) {
     toast(e.message);
     await loadRecord();
@@ -466,7 +517,7 @@ function renderBanner() {
     const openRequired = required.filter((q) => !q.answered);
     b.hidden = false;
     b.append(el("span", { class: "msg" }, openRequired.length ? `${openRequired.length} of ${required.length} questions in ${st.slug} still open.` : `All ${required.length} questions in ${st.slug} are answered.`, prompt.asksDone ? " Claude Code is waiting for done." : ""));
-    if (open.length) b.append(el("button", { class: "btn", onclick: () => { viewStage = st.slug; selected = { type: "q", stage: st.slug, id: open[0].id }; renderAll(); } }, "Show next open question"));
+    if (open.length) b.append(el("button", { class: "btn", onclick: () => { viewStage = st.slug; trail = [`q:${st.slug}:${open[0].id}`]; renderAll(); } }, "Show next open question"));
     b.append(el("button", { class: `btn done${prompt.asksDone && !openRequired.length ? " pulse" : ""}`, onclick: sendDone }, "Done"));
   }
 }
@@ -525,6 +576,21 @@ $("changeForm").addEventListener("submit", async (ev) => {
   }
 });
 
+$("resolveForm").addEventListener("submit", async (ev) => {
+  if (ev.submitter?.value !== "send") return;
+  const text = $("resolveText").value.trim();
+  if (!text) {
+    ev.preventDefault();
+    return;
+  }
+  try {
+    await api("/api/type", { text });
+    toast("Sent to Claude Code as your reply.");
+  } catch (e) {
+    toast(e.message);
+  }
+});
+
 // ---------- terminal ----------
 const term = new Terminal({ fontSize: 13, cursorBlink: true, convertEol: false, theme: { background: "#1e1e1e" } });
 const fit = new FitAddon.FitAddon();
@@ -569,7 +635,7 @@ $("intent").addEventListener("change", (ev) => {
   const [space, ...rest] = ev.target.value.split("/");
   picked = { space, dir: rest.join("/") };
   viewStage = null;
-  selected = null;
+  trail = [];
   loadRecord();
 });
 for (const [id, mode] of [["startNew", "new"], ["startCont", "continue"]]) {

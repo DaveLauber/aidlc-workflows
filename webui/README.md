@@ -28,6 +28,9 @@ command it starts.
 | Pick an option on a question card | Writes `[Answer]: <letter>` under that question in the stage's questions file | The same edit you would make by hand |
 | Green **Done** | Types `done` and Enter into Claude Code | Your own turn |
 | Green **Accept** on a Claude Code choice | Moves to the first option and presses Enter | Your own pick |
+| Click an item in the graph | Focuses on it: what it links to in full colour, the next ring faded, a trail to walk back | Nothing |
+| Click a line or a ⊗ | Explains the link and the file it comes from; for a contradiction, both sides and the ways to resolve it | Nothing |
+| Click a way to resolve | Shows the exact reply and what it touches (for example an approved stage AI-DLC will reopen); **Send** types it | Your own turn |
 | Yellow **Change** | Picks the change option, then opens a list of open review findings and conflicts to tick, plus your own words; **Send** types it | Your own turn, with your words |
 
 Nothing is sent on its own: `done` goes only when you press Done. The UI never
