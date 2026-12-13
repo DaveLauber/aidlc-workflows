@@ -224,16 +224,36 @@ function readSidecar(questionsFile: string): Record<string, QuestionDetail> {
   }
 }
 
+// A review lists its findings in one or more tables: "Findings", or "Prior
+// findings" (ID, Now, Severity, Note) and "New findings". Columns are read by
+// their header. Anything after the review's Summary is an older list AI-DLC
+// appends for the record, not this review's findings, so it is skipped.
+const FINDING_ID = /^[A-Z]{1,2}-\d+$/;
 function parseFindings(text: string, stage: string, review: string): Finding[] {
   const out: Finding[] = [];
+  let header: string[] | null = null;
   for (const line of text.split(/\r?\n/)) {
-    if (!/^\|\s*R-\d+/.test(line)) continue;
+    if (/^\s*(?:#{1,6}\s*|\*\*)\s*Summary\b/i.test(line)) break;
+    if (!line.trim().startsWith("|")) {
+      header = null;
+      continue;
+    }
     const cells = line
+      .trim()
+      .replace(/^\|/, "")
+      .replace(/\|$/, "")
       .split("|")
-      .slice(1, -1)
       .map((c) => c.trim());
-    if (cells.length < 6) continue;
-    const [id, severity, location, finding, action, status] = cells as [string, string, string, string, string, string];
+    if (!FINDING_ID.test(cells[0] ?? "")) {
+      if (/^id$/i.test(cells[0] ?? "")) header = cells.map((c) => c.toLowerCase());
+      continue;
+    }
+    const col = (...names: string[]) => {
+      const i = header ? header.findIndex((h) => names.some((n) => h.startsWith(n))) : -1;
+      return i >= 0 ? (cells[i] ?? "") : "";
+    };
+    const [id = "", severity = "", location = "", finding = "", action = "", status = ""] = header ? [cells[0], col("severity"), col("location"), col("finding", "note"), col("required action", "action"), col("status", "now")] : cells;
+    if (!severity) continue;
     const refs = [...new Set([...`${location} ${finding} ${action}`.matchAll(/\b(N?FR\d+|US\d+(?:\.\d+)?|Q\d+)\b/g)].map((m) => m[1] ?? ""))];
     const f = { id, severity, location, finding, action, status, stage, review, refs };
     out.push({ ...f, open: findingIsOpen(f), resolutions: findingResolutions(f), recheck: recheckMessage(f) });

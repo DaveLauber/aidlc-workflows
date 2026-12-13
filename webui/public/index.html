@@ -13,7 +13,7 @@
   <select id="intent" title="Which piece of work"></select>
   <span id="where" class="quiet"></span>
   <span class="grow"></span>
-  <span id="plug" class="pill" hidden></span>
+  <button type="button" id="plug" class="pill" hidden></button>
   <span id="sess" class="pill">no session</span>
   <button type="button" id="startNew" class="btn">Start Claude Code</button>
   <button type="button" id="startCont" class="btn">Continue last session</button>
@@ -54,6 +54,13 @@
     <textarea id="resolveText" rows="4"></textarea>
     <div id="resolveNotes"></div>
     <div class="row"><button type="submit" value="cancel" class="btn">Back</button><button type="submit" id="resolveSend" value="send" class="btn accept">Send</button></div>
+  </form>
+</dialog>
+<dialog id="plugDlg">
+  <form method="dialog">
+    <h3>webui-decisions plugin</h3>
+    <p id="plugNote"></p>
+    <div class="row"><button type="submit" value="close" class="btn">Close</button><button type="button" id="plugRetry" class="btn accept">Try again</button></div>
   </form>
 </dialog>
 <div id="toast" role="status" hidden></div>

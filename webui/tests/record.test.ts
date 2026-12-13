@@ -79,3 +79,40 @@ test("a stage review whose verdict is not recorded yet wins over an older record
   expect(f[0]).toMatchObject({ id: "R-01", severity: "Critical", draft: true });
   rmSync(root, { recursive: true, force: true });
 });
+
+test("prior and new findings are read by their headers, and the older list after the Summary is skipped", () => {
+  const root = mkdtempSync(join(tmpdir(), "webui-prior-"));
+  cpSync(join(import.meta.dir, "fixtures", "sample"), root, { recursive: true });
+  const dir = join(root, "aidlc/spaces/default/intents/260101-todo-app/inception/user-stories/reviews");
+  writeFileSync(
+    join(dir, "review-02.md"),
+    [
+      "## Review",
+      "### Prior findings",
+      "| ID | Now | Severity | Note |",
+      "|---|---|---|---|",
+      "| R-01 | Resolved | Major | US3.1 is gone. |",
+      "| R-02 | Unresolved | Minor | Still vague. |",
+      "### New findings",
+      "| ID | Severity | Location | Finding | Required action | Status |",
+      "|---|---|---|---|---|---|",
+      "| N-01 | Major | stories.md | US2.1 names no owner. | Name the owner. | New |",
+      "### Summary",
+      "Two left.",
+      "### Findings",
+      "| ID | Severity | Location | Finding | Required action | Status |",
+      "|---|---|---|---|---|---|",
+      "| R-09 | Major | old | Old finding. | Old. | New |",
+    ].join("\n"),
+  );
+  const future = new Date(Date.now() + 60_000);
+  utimesSync(join(dir, "review-02.md"), future, future);
+  const f = readRecord(root).findings.filter((x) => x.stage === "user-stories");
+  expect(f.map((x) => [x.id, x.severity, x.status, x.open])).toEqual([
+    ["R-01", "Major", "Resolved", false],
+    ["R-02", "Minor", "Unresolved", true],
+    ["N-01", "Major", "New", true],
+  ]);
+  expect(f[0]?.finding).toBe("US3.1 is gone.");
+  rmSync(root, { recursive: true, force: true });
+});

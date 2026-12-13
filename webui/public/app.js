@@ -109,7 +109,7 @@ function mentionedIds(about) {
   const out = [];
   for (const ref of about.refs) {
     let id = null;
-    if (/^R-\d+$/.test(ref)) id = stages.map((s) => `f:${s}:${ref}`).find(has) || record.graph.nodes.find((n) => n.kind === "f" && n.label.startsWith(`${ref} `))?.id;
+    if (/^[RN]-\d+$/.test(ref)) id = stages.map((s) => `f:${s}:${ref}`).find(has) || record.graph.nodes.find((n) => n.kind === "f" && n.label.startsWith(`${ref} `))?.id;
     else if (/^Q\d+$/.test(ref)) id = stages.map((s) => `q:${s}:${ref}`).find(has);
     else if (/^N?FR\d+$/.test(ref)) id = has(`r:${ref}`) ? `r:${ref}` : null;
     else if (/^US\d+/.test(ref)) id = [`s:${ref}`, `s:${ref}.1`].find(has);
@@ -157,10 +157,12 @@ const chatQs = () => (prompt.kind === "input" && prompt.questions?.length ? prom
 function renderChat() {
   const box = $("chatq");
   const qs = chatQs();
-  const key = qs.map((q) => `${q.n}|${q.text}`).join("\n");
+  const qKey = qs.map((q) => `${q.n}|${q.text}`).join("\n");
+  // Rebuilt when the record changes too, for the findings it shows; answers typed so far are kept.
+  const key = `${record ? record.readAt : ""}\n${qKey}`;
   if (key === chatKey) return;
+  if (!chatKey.endsWith(`\n${qKey}`)) chatAnswers = {};
   chatKey = key;
-  chatAnswers = {};
   box.replaceChildren();
   box.hidden = !qs.length;
   if (!qs.length) return;
@@ -176,7 +178,12 @@ function renderChat() {
     input.addEventListener("input", () => set(input.value));
     const refId = q.ref ? mentionedIds({ refs: [q.ref.split(" ")[0]], words: prompt.about?.words || [] })[0] : null;
     const head = el("div", {}, el("strong", {}, `${q.n}. `), refId ? el("button", { type: "button", class: "ref", title: "Show it in the graph", onclick: () => { const n = gnode(refId); if (n?.stage) viewStage = n.stage; selEdge = null; trail = [refId]; renderAll(); } }, q.ref) : q.ref ? el("strong", {}, `${q.ref} `) : null);
-    const row = el("div", { class: "cq" }, head, el("p", { class: "qt" }, q.text));
+    const row = el("div", { class: "cq" }, head);
+    // What the question is about: the finding it names, from the review on file.
+    const fnode = refId && gnode(refId);
+    const fd = fnode?.kind === "f" ? record.findings.find((x) => `f:${x.stage}:${x.id}` === refId) : null;
+    if (fd) row.append(el("div", { class: `box ${/Critical|Major/.test(fd.severity) ? "bad" : "why"}` }, el("strong", {}, `${fd.id} (${fd.severity}, ${fd.stage} review): `), fd.finding, fd.action ? el("div", { style: "margin-top:4px" }, el("strong", {}, "Reviewer suggests: "), fd.action) : null));
+    row.append(el("p", { class: "qt" }, el("strong", {}, "Claude asks: "), q.text));
     // What the answers this question names say now, so a choice that clashes with them is visible.
     const says = [...new Set(`${q.ref} ${q.text} ${q.options.join(" ")}`.match(/\bQ\d+\b/g) || [])].map(answerSays).filter(Boolean);
     if (says.length) row.append(el("div", { class: "box why" }, el("strong", {}, "Your answers now: "), ...says.flatMap((t, i) => (i ? [el("br"), t] : [t]))));
@@ -186,6 +193,7 @@ function renderChat() {
       row.append(c);
     }
     row.append(input);
+    if (chatAnswers[q.n]) set(chatAnswers[q.n]);
     box.append(row);
   }
   box.append(el("button", { type: "button", class: "btn accept", style: "margin-top:8px", onclick: sendChatAnswers }, "Send answers"));
@@ -231,7 +239,25 @@ function renderAll() {
 }
 
 // The webui-decisions plugin: checked and, when this checkout has a newer one, updated at server start.
+let pluginState = null;
+$("plug").addEventListener("click", () => {
+  $("plugNote").textContent = pluginState?.note || "";
+  $("plugRetry").hidden = pluginState?.state !== "failed";
+  $("plugDlg").showModal();
+});
+$("plugRetry").addEventListener("click", async () => {
+  $("plugNote").textContent = "Checking and updating the plugin…";
+  try {
+    const r = await api("/api/plugin", {});
+    if (r.plugin) showPlugin(r.plugin);
+    $("plugNote").textContent = r.plugin?.note || "";
+    $("plugRetry").hidden = r.plugin?.state !== "failed";
+  } catch (e) {
+    $("plugNote").textContent = e.message;
+  }
+});
 function showPlugin(p) {
+  pluginState = p;
   const pill = $("plug");
   pill.hidden = p.state === "off";
   pill.title = p.note;

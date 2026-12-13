@@ -155,3 +155,8 @@ h2.crit { color:#a3170f; border-left:6px solid #a3170f; padding-left:8px; }
 #plug[hidden] { display:none; }
 .pill.warn { background:#fff3d6; color:#8a5a00; }
 .pill.bad { background:#fdf0ee; color:var(--red); }
+#graph .node.f.closed { opacity:.5; }
+#graph .node.f.closed rect { fill:#f4f4f0; stroke:#c4c4bc; stroke-width:1.2; }
+#graph .node.f.closed .sevbar { fill:#c4c4bc; }
+#graph .node.f.closed .lbl { fill:#777; font-weight:400; }
+button.pill { border:0; cursor:pointer; font:inherit; font-size:12px; }

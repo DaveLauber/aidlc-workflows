@@ -88,7 +88,7 @@ export function startServer(opts: Options) {
   });
 
   let plugin: PluginStatus | null = null;
-  if (opts.pluginUpdate) {
+  const checkPlugin = () =>
     ensurePlugin({ repo: join(import.meta.dir, "..", ".."), claude: opts.claude })
       .then((p) => {
         // A session started before the update finished still runs with the old rules.
@@ -100,7 +100,7 @@ export function startServer(opts: Options) {
         plugin = { state: "failed", version: "", note: `Could not check the webui-decisions plugin: ${e}` };
         send({ type: "plugin", plugin });
       });
-  }
+  if (opts.pluginUpdate) checkPlugin();
 
   let pending: ReturnType<typeof setTimeout> | null = null;
   const aidlcDir = join(opts.project, "aidlc");
@@ -165,6 +165,11 @@ export function startServer(opts: Options) {
             session.start([...opts.claude, ...mode]);
             send({ type: "session", running: true });
             return json(status());
+          }
+          case "/api/plugin": {
+            if (!opts.pluginUpdate) return json({ error: "Plugin updates are off (--no-plugin-update)." }, 400);
+            await checkPlugin();
+            return json({ ok: true, plugin });
           }
           case "/api/done":
             await session.typeLine("done");

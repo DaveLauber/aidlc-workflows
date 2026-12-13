@@ -118,3 +118,8 @@ test("numbered questions asked only in chat become question cards with their cho
 test("a numbered list with no question is not a set of questions", () => {
   expect(chatQuestions("  1. Wrote the stories\n  2. Ran the review")).toEqual([]);
 });
+
+test("a yes-or-no question in chat gets Yes and No", () => {
+  const qs = chatQuestions("  1. N-02: OK to rewrite the Problem bullet as above and re-confirm the summary?");
+  expect(qs[0]).toMatchObject({ ref: "N-02", options: ["Yes", "No"] });
+});

@@ -28,7 +28,7 @@ export interface About {
   words: string[];
 }
 
-const REF = /\b(R-\d+|N?FR\d+|US\d+(?:\.\d+)?|Q\d+)\b/g;
+const REF = /\b([RN]-\d+|N?FR\d+|US\d+(?:\.\d+)?|Q\d+)\b/g;
 const WORD = /\b[a-z]+(?:-[a-z]+)+\b/g;
 const SUMMARY_ASK = /looks correct/i;
 const SUMMARY_CHANGE = /request changes/i;
@@ -85,7 +85,7 @@ export function chatQuestions(reply: string): ChatQuestion[] {
   }
   if (items.length === 0 || !items.some((i) => i.text.includes("?"))) return [];
   return items.map((i) => {
-    const r = /^\*{0,2}((?:R-\d+|Q\d+(?:\s+[A-Z])?|N?FR\d+|US\d+(?:\.\d+)?))\*{0,2}:\*{0,2}\s*(.*)$/.exec(i.text);
+    const r = /^\*{0,2}((?:[RN]-\d+|Q\d+(?:\s+[A-Z])?|N?FR\d+|US\d+(?:\.\d+)?))\*{0,2}:\*{0,2}\s*(.*)$/.exec(i.text);
     const ref = r?.[1] ?? "";
     const text = (r ? (r[2] ?? "") : i.text).replace(/\*\*/g, "").trim();
     return { n: i.n, ref, text, options: optionsOf(text) };
@@ -105,7 +105,10 @@ export function optionsOf(question: string): string[] {
     return [cut >= 0 ? head.slice(cut + 2) : head, ...sub.slice(1)];
   });
   const clean = parts.map((p) => p.trim()).filter((p) => p.length > 0);
-  if (clean.length < 2 || clean.length > 4 || clean.some((p) => p.length > 120)) return [];
+  if (clean.length < 2 || clean.length > 4 || clean.some((p) => p.length > 120)) {
+    // A yes-or-no question ("OK to rewrite it?", "Should I …?") gets Yes and No.
+    return /^(ok|okay|should|shall|can|may|do you|is it ok|would you)\b/i.test(q) ? ["Yes", "No"] : [];
+  }
   return clean.map((p) => p.charAt(0).toUpperCase() + p.slice(1));
 }
 

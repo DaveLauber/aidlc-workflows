@@ -256,7 +256,7 @@ export function buildGraph(input: GraphInput): Graph {
 
   for (const f of input.findings) {
     const id = fid(f.stage, f.id);
-    add({ id, kind: "f", stage: f.stage, label: `${f.id} ${f.severity}`, title: f.finding, text: f.action, state: f.severity });
+    add({ id, kind: "f", stage: f.stage, label: `${f.id} ${f.severity}`, title: f.finding, text: f.action, state: findingIsOpen(f) ? f.severity : `${f.severity} closed` });
     const named: string[] = [];
     for (const ref of new Set(`${f.location} ${f.finding} ${f.action}`.match(/\b(?:N?FR\d+|US\d+(?:\.\d+)?|Q\d+)\b/g) ?? [])) {
       let target: string | null = null;
