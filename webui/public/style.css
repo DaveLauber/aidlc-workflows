@@ -152,3 +152,6 @@ h2.crit { color:#a3170f; border-left:6px solid #a3170f; padding-left:8px; }
 #chatq .cq .ch { display:block; width:100%; text-align:left; border:1px solid var(--line); background:#fff; border-radius:8px; padding:6px 9px; margin:4px 0; cursor:pointer; }
 #chatq .cq .ch.on { border-color:var(--green); background:#f1f9f4; font-weight:600; }
 #chatq .cq input { width:100%; box-sizing:border-box; padding:6px 8px; margin-top:4px; }
+#plug[hidden] { display:none; }
+.pill.warn { background:#fff3d6; color:#8a5a00; }
+.pill.bad { background:#fdf0ee; color:var(--red); }

@@ -11,16 +11,19 @@ import { join, resolve, sep } from "node:path";
 import type { ServerWebSocket } from "bun";
 import { AnswerConflict, writeAnswer } from "./questions.ts";
 import { readRecord } from "./record.ts";
+import { ensurePlugin, type PluginStatus } from "./plugin.ts";
 import { Session } from "./session.ts";
 
 interface Options {
   project: string;
   port: number;
   claude: string[];
+  // Install or update the webui-decisions plugin in Claude Code at start.
+  pluginUpdate?: boolean;
 }
 
 export function parseArgs(argv: string[]): Options {
-  const opts: Options = { project: process.cwd(), port: 4777, claude: ["claude"] };
+  const opts: Options = { project: process.cwd(), port: 4777, claude: ["claude"], pluginUpdate: true };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => {
@@ -31,8 +34,9 @@ export function parseArgs(argv: string[]): Options {
     if (a === "--project") opts.project = next();
     else if (a === "--port") opts.port = Number(next());
     else if (a === "--claude") opts.claude = next().split(/\s+/).filter(Boolean);
+    else if (a === "--no-plugin-update") opts.pluginUpdate = false;
     else if (a === "--help" || a === "-h") {
-      console.log("usage: aidlc-webui [--project DIR] [--port 4777] [--claude 'claude']");
+      console.log("usage: aidlc-webui [--project DIR] [--port 4777] [--claude 'claude'] [--no-plugin-update]");
       process.exit(0);
     } else throw new Error(`unknown option ${a}`);
   }
@@ -82,6 +86,21 @@ export function startServer(opts: Options) {
     prompt: (prompt) => send({ type: "prompt", prompt }),
     exit: (code) => send({ type: "session", running: false, code }),
   });
+
+  let plugin: PluginStatus | null = null;
+  if (opts.pluginUpdate) {
+    ensurePlugin({ repo: join(import.meta.dir, "..", ".."), claude: opts.claude })
+      .then((p) => {
+        // A session started before the update finished still runs with the old rules.
+        plugin = session.running && p.state !== "current" ? { ...p, note: `${p.note} Claude Code is already running: end it and click Continue last session to use them.` } : p;
+        console.log(plugin.note);
+        send({ type: "plugin", plugin });
+      })
+      .catch((e) => {
+        plugin = { state: "failed", version: "", note: `Could not check the webui-decisions plugin: ${e}` };
+        send({ type: "plugin", plugin });
+      });
+  }
 
   let pending: ReturnType<typeof setTimeout> | null = null;
   const aidlcDir = join(opts.project, "aidlc");
@@ -185,6 +204,7 @@ export function startServer(opts: Options) {
         clients.add(ws);
         ws.send(JSON.stringify({ type: "hello", session: status(), history: session.history() }));
         ws.send(JSON.stringify({ type: "prompt", prompt: session.prompt() }));
+        if (plugin) ws.send(JSON.stringify({ type: "plugin", plugin }));
       },
       message(_ws: WS, raw) {
         let msg: { type?: string; data?: unknown; cols?: unknown; rows?: unknown };

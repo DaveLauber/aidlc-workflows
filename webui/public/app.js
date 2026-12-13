@@ -230,6 +230,16 @@ function renderAll() {
   renderBanner();
 }
 
+// The webui-decisions plugin: checked and, when this checkout has a newer one, updated at server start.
+function showPlugin(p) {
+  const pill = $("plug");
+  pill.hidden = p.state === "off";
+  pill.title = p.note;
+  pill.textContent = { current: `plugin ${p.version}`, updated: `plugin updated to ${p.version}`, installed: `plugin ${p.version} installed`, failed: "plugin update failed" }[p.state] || "";
+  pill.className = `pill${p.state === "current" ? " on" : p.state === "failed" ? " bad" : " warn"}`;
+  if (p.state !== "current") toast(p.note);
+}
+
 function renderBar() {
   const sel = $("intent");
   sel.replaceChildren();
@@ -845,6 +855,7 @@ function connect() {
       renderBar();
       renderBanner();
     } else if (msg.type === "record") loadRecord();
+    else if (msg.type === "plugin") showPlugin(msg.plugin);
   };
   ws.onclose = () => setTimeout(connect, 1500);
 }
