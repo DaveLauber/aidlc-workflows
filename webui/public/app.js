@@ -177,7 +177,7 @@ function renderChat() {
     };
     input.addEventListener("input", () => set(input.value));
     const refId = q.ref ? mentionedIds({ refs: [q.ref.split(" ")[0]], words: prompt.about?.words || [] })[0] : null;
-    const head = el("div", {}, el("strong", {}, `${q.n}. `), refId ? el("button", { type: "button", class: "ref", title: "Show it in the graph", onclick: () => { const n = gnode(refId); if (n?.stage) viewStage = n.stage; selEdge = null; trail = [refId]; renderAll(); } }, q.ref) : q.ref ? el("strong", {}, `${q.ref} `) : null);
+    const head = el("div", {}, q.n ? el("strong", {}, `${q.n}. `) : null, refId ? el("button", { type: "button", class: "ref", title: "Show it in the graph", onclick: () => { const n = gnode(refId); if (n?.stage) viewStage = n.stage; selEdge = null; trail = [refId]; renderAll(); } }, q.ref) : q.ref ? el("strong", {}, `${q.ref} `) : null);
     const row = el("div", { class: "cq" }, head);
     // What the question is about: the finding it names, from the review on file.
     const fnode = refId && gnode(refId);
@@ -209,7 +209,7 @@ function answerSays(qid) {
 }
 async function sendChatAnswers() {
   const qs = chatQs();
-  const parts = qs.filter((q) => (chatAnswers[q.n] || "").trim()).map((q) => `${q.n}.${q.ref ? ` ${q.ref}:` : ""} ${chatAnswers[q.n].trim().replace(/[.]$/, "")}.`);
+  const parts = qs.filter((q) => (chatAnswers[q.n] || "").trim()).map((q) => (q.n === 0 ? chatAnswers[q.n].trim() : `${q.n}.${q.ref ? ` ${q.ref}:` : ""} ${chatAnswers[q.n].trim().replace(/[.]$/, "")}.`));
   if (!parts.length) return toast("Pick or write at least one answer.");
   if (parts.length < qs.length && !confirm(`You answered ${parts.length} of ${qs.length}. Send these now?`)) return;
   try {
@@ -640,8 +640,10 @@ function renderCard() {
     card.append(el("h2", n.kind === "f" && n.state === "Critical" ? { class: "crit" } : {}, n.label));
     if (n.kind === "f") {
       const fd = record.findings.find((x) => `f:${x.stage}:${x.id}` === n.id);
+      if (fd?.open && prompt.about?.closed?.includes(fd.id)) card.append(el("div", { class: "box note" }, `Claude Code says ${fd.id} is closed, but the review on record still marks it ${fd.status}. It shows as closed once AI-DLC records a review that says so.`));
       if (fd?.draft) card.append(el("div", { class: "box draft" }, "From the review that is running now. AI-DLC has not recorded its verdict yet, so these findings can still change."));
-      card.append(el("p", {}, n.title), el("div", { class: "box why" }, el("strong", {}, "Required action: "), n.text));
+      card.append(el("p", {}, n.title));
+      if (n.text && !/^(none|n\/a|-)?\.?$/i.test(n.text.trim())) card.append(el("div", { class: "box why" }, el("strong", {}, "Required action: "), n.text));
     } else {
       card.append(el("p", { class: "lead" }, n.title));
       if (n.text) card.append(el("p", { class: "ctx" }, n.text.replace(/\*\*/g, "")));
@@ -733,6 +735,16 @@ function renderBanner() {
       const text = i === 0 ? `Accept: ${o.label}` : isChange ? `Change: ${o.label}` : o.label;
       b.append(el("button", { class: cls, onclick: () => choose(o, isChange && i !== 0) }, text));
     });
+    return;
+  }
+  const one = chatQs().length === 1 && chatQs()[0].n === 0 ? chatQs()[0] : null;
+  if (one) {
+    b.hidden = false;
+    b.append(el("span", { class: "msg" }, el("strong", {}, "Claude Code asks: "), one.text));
+    one.options.forEach((o, i) => {
+      b.append(el("button", { class: `btn ${i === 0 ? "accept" : /^no\b/i.test(o) ? "change" : ""}`, onclick: () => reply(o) }, o));
+    });
+    b.append(el("button", { class: "btn", onclick: () => { $("side").scrollTop = 0; $("chatq").querySelector("input")?.focus(); } }, one.options.length ? "Answer in my own words" : "Answer it"));
     return;
   }
   if (chatQs().length) {

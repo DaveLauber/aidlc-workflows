@@ -26,6 +26,8 @@ const ASKS_DONE =
 export interface About {
   refs: string[];
   words: string[];
+  // Findings the reply says are closed ("R-06 is closed").
+  closed: string[];
 }
 
 const REF = /\b([RN]-\d+|N?FR\d+|US\d+(?:\.\d+)?|Q\d+)\b/g;
@@ -83,13 +85,36 @@ export function chatQuestions(reply: string): ChatQuestion[] {
       items.push({ n: 1, text: (m[3] ?? "").trim(), indent: (m[1] ?? "").length });
     } else open = false;
   }
-  if (items.length === 0 || !items.some((i) => i.text.includes("?"))) return [];
+  if (items.length === 0 || !items.some((i) => i.text.includes("?"))) return lastAsk(reply);
   return items.map((i) => {
     const r = /^\*{0,2}((?:[RN]-\d+|Q\d+(?:\s+[A-Z])?|N?FR\d+|US\d+(?:\.\d+)?))\*{0,2}:\*{0,2}\s*(.*)$/.exec(i.text);
     const ref = r?.[1] ?? "";
     const text = (r ? (r[2] ?? "") : i.text).replace(/\*\*/g, "").trim();
     return { n: i.n, ref, text, options: optionsOf(text) };
   });
+}
+
+// A reply that ends by asking one plain question ("Shall I take the stage to
+// approval?") gets it as a single question, numbered 0. Status lines Claude
+// Code prints after the reply (an agent that finished) are skipped.
+function lastAsk(reply: string): ChatQuestion[] {
+  const paras: string[] = [];
+  let cur: string[] = [];
+  for (const raw of reply.split("\n")) {
+    const l = raw.trim();
+    if (l === "" || /^[✻✶✳*·]\s|^[⎿>›]\s|^● (Agent|Bash|Read|Write|Edit|Update|Task)\b/.test(l)) {
+      if (cur.length) paras.push(cur.join(" "));
+      cur = [];
+      continue;
+    }
+    cur.push(l.replace(/^●\s*/, ""));
+  }
+  if (cur.length) paras.push(cur.join(" "));
+  const last = paras.findLast((p) => p.includes("?"));
+  if (!last) return [];
+  const text = (last.match(/[^.?!]*\?/g) ?? []).at(-1)?.trim() ?? "";
+  if (text.length < 8 || /looks correct|request changes/i.test(text)) return [];
+  return [{ n: 0, ref: "", text, options: optionsOf(text) }];
 }
 
 // "A, or B?" and "x, A or B, or C?" read as choices; anything else has none.
@@ -116,6 +141,7 @@ export function aboutOf(text: string): About {
   return {
     refs: [...new Set([...text.matchAll(REF)].map((m) => m[1] ?? ""))].slice(0, 12),
     words: [...new Set(text.match(WORD) ?? [])].slice(0, 40),
+    closed: [...new Set([...text.matchAll(/\b([RN]-\d+) (?:is|was|are) (?:now )?(?:closed|resolved|fixed)\b/g)].map((m) => m[1] ?? ""))],
   };
 }
 

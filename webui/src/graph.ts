@@ -130,7 +130,7 @@ export function findingResolutions(f: { id: string; stage: string; action: strin
     message: `Please resolve review finding ${f.id} (${f.stage}) at its source: my answer to ${a.q} ("${a.says}") is part of the clash. Show me what ${a.q} says now and ask me how to change it. Then update ${a.q} in the questions file and the documents to match, and have the reviewer re-check ${f.id} so it is closed.`,
   }));
   const named = answers.map((a) => a.q).join(" and ");
-  const fromAction = actionChoices(f.action).map((choice) => ({
+  const fromAction = (/^(none|n\/a|-)?\.?$/i.test(f.action.trim()) ? [] : actionChoices(f.action)).map((choice) => ({
     label: choice,
     ...(named ? { effects: `Only changes the documents. While ${named} still says what it says now, the next review can find this again.` } : {}),
     message: fixMessage(f, choice),

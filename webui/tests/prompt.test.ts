@@ -1,6 +1,6 @@
 // Checks which Claude Code prompt is read from a terminal screen.
 import { expect, test } from "bun:test";
-import { chatQuestions, detectPrompt } from "../src/prompt.ts";
+import { aboutOf, chatQuestions, detectPrompt } from "../src/prompt.ts";
 
 test("a numbered picker with a marked option is a choice", () => {
   const p = detectPrompt([
@@ -122,4 +122,23 @@ test("a numbered list with no question is not a set of questions", () => {
 test("a yes-or-no question in chat gets Yes and No", () => {
   const qs = chatQuestions("  1. N-02: OK to rewrite the Problem bullet as above and re-confirm the summary?");
   expect(qs[0]).toMatchObject({ ref: "N-02", options: ["Yes", "No"] });
+});
+
+test("a reply that ends with one plain question offers it, with Yes and No", () => {
+  const qs = chatQuestions(
+    [
+      "● R-06 is closed. The reviewer's re-check found that the success line matches your Q5 answer.",
+      "",
+      "  The engine's last recorded review round is still NOT-READY. The engine can move on to the approval step now. Shall I take the stage to",
+      "  approval?",
+      "",
+      '● Agent "Re-check R-06 on intent capture" finished · 9s',
+    ].join("\n"),
+  );
+  expect(qs).toEqual([{ n: 0, ref: "", text: "Shall I take the stage to approval?", options: ["Yes", "No"] }]);
+  expect(aboutOf("R-06 is closed. N-01 was resolved.").closed).toEqual(["R-06", "N-01"]);
+});
+
+test("a reply with no question offers none", () => {
+  expect(chatQuestions("● Done. The stories are written.")).toEqual([]);
 });
