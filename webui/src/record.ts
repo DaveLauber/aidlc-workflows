@@ -2,7 +2,7 @@
 // from the files the engine already writes. Read-only: nothing here writes.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
-import { buildGraph, type Graph } from "./graph.ts";
+import { buildGraph, findingIsOpen, findingResolutions, type Graph, recheckMessage, type Resolution } from "./graph.ts";
 import { type Question, readQuestionsFile } from "./questions.ts";
 
 export interface IntentRef {
@@ -52,6 +52,9 @@ export interface Finding {
   stage: string;
   review: string;
   refs: string[];
+  open: boolean;
+  resolutions: Resolution[];
+  recheck: string;
 }
 
 export interface Requirement {
@@ -222,7 +225,8 @@ function parseFindings(text: string, stage: string, review: string): Finding[] {
     if (cells.length < 6) continue;
     const [id, severity, location, finding, action, status] = cells as [string, string, string, string, string, string];
     const refs = [...new Set([...`${location} ${finding} ${action}`.matchAll(/\b(N?FR\d+|US\d+(?:\.\d+)?|Q\d+)\b/g)].map((m) => m[1] ?? ""))];
-    out.push({ id, severity, location, finding, action, status, stage, review, refs });
+    const f = { id, severity, location, finding, action, status, stage, review, refs };
+    out.push({ ...f, open: findingIsOpen(f), resolutions: findingResolutions(f), recheck: recheckMessage(f) });
   }
   return out;
 }

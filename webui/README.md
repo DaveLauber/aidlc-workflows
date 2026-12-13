@@ -30,7 +30,8 @@ command it starts.
 | Green **Accept** on a Claude Code choice | Moves to the first option and presses Enter | Your own pick |
 | Click an item in the graph | Focuses on it: what it links to in full colour, the next ring faded, a trail to walk back | Nothing |
 | Click a line or a ⊗ | Explains the link and the file it comes from; for a contradiction, both sides and the ways to resolve it | Nothing |
-| Click a way to resolve | Shows the exact reply and what it touches (for example an approved stage AI-DLC will reopen); **Send** types it | Your own turn |
+| Click a way to resolve | Shows the exact reply and what it touches (for example an approved stage AI-DLC will reopen); **Send** types it. The reply also asks the reviewer to re-check the finding, because a fix alone leaves it open | Your own turn |
+| **Re-check R-nn** (banner and finding card) | Shows after a fix is sent and stays until the reviewer's new review marks the finding fixed; asks the reviewer to look again. The ⊗ goes away once the finding is closed | Your own turn |
 | Yellow **Change** | Picks the change option, then opens a list of open review findings and conflicts to tick, plus your own words; **Send** types it | Your own turn, with your words |
 
 Nothing is sent on its own: `done` goes only when you press Done. The UI never

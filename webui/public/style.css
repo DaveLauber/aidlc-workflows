@@ -108,6 +108,7 @@ button.fix .eff { font-size:12px; color:var(--quiet); margin-top:3px; }
 .box.why { background:#f4f4f0; }
 .box.bad { background:#fdf0ee; border:1px solid #f1c6c0; }
 .box.note { background:#fffbea; border:1px solid #eadfb0; font-size:13px; }
+.box.ok { background:#eef8f0; border:1px solid #bfe0c6; font-size:13px; }
 .sev { font-weight:700; }
 .sev.Critical, .sev.Major { color:var(--red); }
 .linkish { color:var(--blue); cursor:pointer; text-decoration:underline; background:none; border:0; padding:0; font:inherit; }

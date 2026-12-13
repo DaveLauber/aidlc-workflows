@@ -1,8 +1,10 @@
 // Checks the decision graph built from a record: which items appear, which
 // links join them, and the contradictions with their ways out.
 import { expect, test } from "bun:test";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { actionChoices } from "../src/graph.ts";
+import { actionChoices, findingIsOpen } from "../src/graph.ts";
 import { readRecord } from "../src/record.ts";
 
 const g = readRecord(join(import.meta.dir, "fixtures", "sample")).graph;
@@ -32,8 +34,34 @@ test("a finding that says two items contradict each other draws a contradiction 
     "Change FR3 and US2.1 so that only the owner deletes",
   ]);
   expect(c?.conflict?.resolutions[0]?.message).toBe(
-    "Please resolve review finding R-01 (user-stories) with this choice: Remove US3.1.",
+    "Please resolve review finding R-01 (user-stories) with this choice: Remove US3.1. Then have the reviewer re-check R-01 so it is closed.",
   );
+  expect(c?.conflict?.finding).toEqual({ id: "R-01", stage: "user-stories" });
+});
+
+test("an open finding carries its fixes and the re-check request", () => {
+  const rec = readRecord(join(import.meta.dir, "fixtures", "sample"));
+  const f = rec.findings.find((x) => x.id === "R-01" && x.stage === "user-stories");
+  expect(f?.open).toBe(true);
+  expect(f?.resolutions).toHaveLength(2);
+  expect(f?.recheck).toBe("Please have the reviewer re-check review finding R-01 (user-stories) now that it is fixed, so it is closed.");
+});
+
+test("a finding the reviewer closed draws no contradiction any more", () => {
+  const root = mkdtempSync(join(tmpdir(), "webui-closed-"));
+  cpSync(join(import.meta.dir, "fixtures", "sample"), root, { recursive: true });
+  const review = join(root, "aidlc/spaces/default/intents/260101-todo-app/inception/user-stories/reviews/review-02.md");
+  const first = readFileSync(review.replace("review-02", "review-01"), "utf8");
+  writeFileSync(review, first.replace(/\| New \|$/m, "| Fixed |"));
+  const rec = readRecord(root);
+  expect(rec.findings.find((x) => x.id === "R-01" && x.stage === "user-stories")?.open).toBe(false);
+  expect(rec.graph.edges.some((e) => e.kind === "conflict" && e.src.includes("R-01"))).toBe(false);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("finding status words", () => {
+  for (const s of ["Fixed", "Resolved", "closed", "Verified"]) expect(findingIsOpen({ status: s })).toBe(false);
+  for (const s of ["New", "Still applies", "Open"]) expect(findingIsOpen({ status: s })).toBe(true);
 });
 
 test("a finding that does not say so draws no contradiction", () => {

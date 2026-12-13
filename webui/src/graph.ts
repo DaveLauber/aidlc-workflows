@@ -27,6 +27,8 @@ export interface Contradiction {
   sideA: string;
   sideB: string;
   why: string;
+  // The review finding this contradiction comes from, so the page can ask for its re-check.
+  finding?: { id: string; stage: string };
   resolutions: Resolution[];
 }
 
@@ -93,6 +95,26 @@ export function actionChoices(action: string): string[] {
     .filter((p) => p.length > 0);
   if (parts.length < 2) return [action.trim()];
   return parts.map((p, i) => (i === 0 ? p : p.charAt(0).toUpperCase() + p.slice(1)));
+}
+
+// A review finding stays open until the reviewer writes it as closed in a later review.
+export const CLOSED_STATUS = /\b(resolved|fixed|closed|verified|withdrawn|done)\b/i;
+
+export function findingIsOpen(f: { status: string }): boolean {
+  return !CLOSED_STATUS.test(f.status);
+}
+
+// A fix alone leaves the finding "New": only the reviewer's re-check closes it, so every fix asks for one.
+export function fixMessage(f: { id: string; stage: string }, choice: string): string {
+  return `Please resolve review finding ${f.id} (${f.stage}) with this choice: ${choice}. Then have the reviewer re-check ${f.id} so it is closed.`;
+}
+
+export function recheckMessage(f: { id: string; stage: string }): string {
+  return `Please have the reviewer re-check review finding ${f.id} (${f.stage}) now that it is fixed, so it is closed.`;
+}
+
+export function findingResolutions(f: { id: string; stage: string; action: string }): Resolution[] {
+  return actionChoices(f.action).map((choice) => ({ label: choice, message: fixMessage(f, choice) }));
 }
 
 export function buildGraph(input: GraphInput): Graph {
@@ -227,7 +249,7 @@ export function buildGraph(input: GraphInput): Graph {
       link({ a: id, b: target, kind: "names", why: `Finding ${f.id} names ${nodes.get(target)?.label}.`, src: f.review });
     }
     // A finding that says two items contradict each other draws the ⊗ between the first two it names.
-    if (SAYS_CONFLICT.test(f.finding)) {
+    if (SAYS_CONFLICT.test(f.finding) && findingIsOpen(f)) {
       const pair = pickPair(named);
       if (pair) {
         const [a, b] = pair;
@@ -241,10 +263,8 @@ export function buildGraph(input: GraphInput): Graph {
             sideA: nodes.get(a)?.title ?? "",
             sideB: nodes.get(b)?.title ?? "",
             why: f.finding,
-            resolutions: actionChoices(f.action).map((choice) => ({
-              label: choice,
-              message: `Please resolve review finding ${f.id} (${f.stage}) with this choice: ${choice}.`,
-            })),
+            finding: { id: f.id, stage: f.stage },
+            resolutions: findingResolutions(f),
           },
         });
       }
@@ -299,6 +319,8 @@ export function buildGraph(input: GraphInput): Graph {
     for (const c of data.contradictions ?? []) {
       const [x, y] = (c.between ?? []).map(resolve);
       if (!x || !y) continue;
+      const f = c.finding ? input.findings.find((r) => r.id === c.finding && (r.stage === stage || !stage)) ?? input.findings.find((r) => r.id === c.finding) : undefined;
+      if (f && !findingIsOpen(f)) continue;
       link({
         a: x,
         b: y,
@@ -309,6 +331,7 @@ export function buildGraph(input: GraphInput): Graph {
           sideA: c.sides?.[0] ?? nodes.get(x)?.title ?? "",
           sideB: c.sides?.[1] ?? nodes.get(y)?.title ?? "",
           why: c.why ?? "",
+          ...(f ? { finding: { id: f.id, stage: f.stage } } : {}),
           resolutions: c.resolutions ?? [],
         },
       });

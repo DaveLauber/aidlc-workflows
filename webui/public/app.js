@@ -59,6 +59,38 @@ async function loadRecord() {
   renderAll();
 }
 
+// Fixes sent for review findings, kept in this browser per intent until the reviewer closes the finding.
+const fixesKey = () => `aidlc-webui-fixes:${record?.intent?.space}/${record?.intent?.dir}`;
+function sentFixes() {
+  try {
+    return JSON.parse(localStorage.getItem(fixesKey()) || "{}");
+  } catch {
+    return {};
+  }
+}
+function markFix(f, kind) {
+  const all = sentFixes();
+  all[`${f.stage}:${f.id}`] = { at: new Date().toISOString(), kind };
+  localStorage.setItem(fixesKey(), JSON.stringify(all));
+}
+// Open findings with a fix sent and no re-check after it; closed ones drop out.
+function awaitingRecheck() {
+  const all = sentFixes();
+  const out = [];
+  let changed = false;
+  for (const [key, v] of Object.entries(all)) {
+    const f = record?.findings.find((x) => `${x.stage}:${x.id}` === key);
+    if (!f?.open) {
+      delete all[key];
+      changed = true;
+    } else if (v.kind === "fix") out.push({ f, at: v.at });
+  }
+  if (changed) localStorage.setItem(fixesKey(), JSON.stringify(all));
+  return out;
+}
+const findingOf = (ref) => ref && record?.findings.find((x) => x.id === ref.id && x.stage === ref.stage);
+const hhmm = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
 function stageBySlug(slug) {
   return record?.stages.find((s) => s.slug === slug) || null;
 }
@@ -353,17 +385,18 @@ function edgeCard(i) {
     itemButton(e.b),
     el("p", { class: "src" }, `Found in: ${e.src}`),
   );
-  resolutionList(card, c.resolutions, [e.a, e.b]);
+  resolutionList(card, c.resolutions, [e.a, e.b], findingOf(c.finding));
+  if (c.finding) recheckBlock(card, findingOf(c.finding));
 }
 
-function resolutionList(card, resolutions, touches) {
+function resolutionList(card, resolutions, touches, finding) {
   if (!resolutions?.length) return;
   card.append(el("div", { class: "tag", style: "margin-top:12px" }, "Ways to resolve it, click one to have Claude Code do it"));
   for (const r of resolutions) {
     card.append(
       el(
         "button",
-        { type: "button", class: `fix${r.recommended ? " rec" : ""}`, onclick: () => openResolve(r, touches) },
+        { type: "button", class: `fix${r.recommended ? " rec" : ""}`, onclick: () => openResolve(r, touches, finding, "fix") },
         el("strong", {}, r.label),
         r.recommended ? el("span", { class: "b-rec" }, "recommended") : null,
         r.effects ? el("div", { class: "eff" }, r.effects) : null,
@@ -372,11 +405,37 @@ function resolutionList(card, resolutions, touches) {
   }
 }
 
+// The re-check step: a fix leaves the finding open until the reviewer looks again.
+function recheckBlock(card, f) {
+  if (!f) return;
+  if (!f.open) {
+    card.append(el("p", { class: "box ok" }, `${f.id} is closed: the reviewer marked it ${f.status}.`));
+    return;
+  }
+  const sent = sentFixes()[`${f.stage}:${f.id}`];
+  const go = () => openResolve({ message: f.recheck }, [], f, "recheck");
+  if (sent?.kind === "fix") {
+    card.append(
+      el("div", { class: "box note" }, el("strong", {}, `Fix sent at ${hhmm(sent.at)}. `), `${f.id} stays open until the reviewer re-checks it.`),
+      el("button", { type: "button", class: "btn accept", onclick: go }, `Re-check ${f.id}`),
+    );
+  } else if (sent?.kind === "recheck") {
+    card.append(el("div", { class: "box note" }, `Re-check of ${f.id} asked at ${hhmm(sent.at)}. It closes when the reviewer's new review marks it fixed.`), el("button", { type: "button", class: "btn", onclick: go }, `Ask again for a re-check of ${f.id}`));
+  } else {
+    card.append(el("button", { type: "button", class: "btn", style: "margin-top:8px", onclick: go }, `Already fixed? Re-check ${f.id}`));
+  }
+}
+
 // The confirm step before a resolution is typed into Claude Code as the person's turn.
-function openResolve(r, touches) {
+let resolving = null;
+function openResolve(r, touches, finding, kind) {
   const notes = $("resolveNotes");
   notes.replaceChildren();
-  $("resolveText").value = r.message;
+  resolving = finding ? { finding, kind } : null;
+  let message = r.message;
+  // Agent-written resolutions for a finding get the re-check asked in the same turn.
+  if (finding && kind === "fix" && !/re-?check/i.test(message)) message += ` Then have the reviewer re-check ${finding.id} so it is closed.`;
+  $("resolveText").value = message;
   const done = [...new Set(touches.map((id) => gnode(id)?.stage).filter((s) => s && stageBySlug(s)?.status === "done"))];
   if (done.length) notes.append(el("p", { class: "box note" }, `This touches ${done.join(" and ")}, which you already approved. AI-DLC will go back to it, change it, and ask you to approve it again before it returns to ${record.current || "the current stage"}.`));
   if (!session.running) notes.append(el("p", { class: "box bad" }, "Claude Code is not running. Start it first."));
@@ -427,13 +486,8 @@ function renderCard() {
     if (n.kind === "f") {
       const f = record.findings.find((x) => `f:${x.stage}:${x.id}` === n.id);
       if (f) {
-        const parts = f.action.split(/,\s+or\s+/);
-        const resolutions = (parts.length > 1 ? parts : [f.action]).map((p, i) => {
-          const t = p.trim().replace(/\.$/, "");
-          const label = i === 0 ? t : t.charAt(0).toUpperCase() + t.slice(1);
-          return { label, message: `Please resolve review finding ${f.id} (${f.stage}) with this choice: ${label}.` };
-        });
-        resolutionList(card, resolutions, neighbours(n.id));
+        if (f.open) resolutionList(card, f.resolutions, neighbours(n.id), f);
+        recheckBlock(card, f);
       }
     }
   }
@@ -511,6 +565,13 @@ function renderBanner() {
     });
     return;
   }
+  const waiting = prompt.kind === "input" ? awaitingRecheck() : [];
+  if (waiting.length) {
+    b.hidden = false;
+    const ids = waiting.map((w) => w.f.id).join(", ");
+    b.append(el("span", { class: "msg" }, el("strong", {}, `Fix sent for ${ids}. `), waiting.length > 1 ? "They stay open until the reviewer re-checks them." : "It stays open until the reviewer re-checks it."));
+    for (const w of waiting) b.append(el("button", { class: "btn accept", onclick: () => openResolve({ message: w.f.recheck }, [], w.f, "recheck") }, `Re-check ${w.f.id}`));
+  }
   if (prompt.kind === "input" && st && st.questions.length) {
     const open = st.questions.filter((q) => !q.answered);
     const required = st.questions.filter((q) => q.id !== "Summary");
@@ -585,7 +646,10 @@ $("resolveForm").addEventListener("submit", async (ev) => {
   }
   try {
     await api("/api/type", { text });
+    if (resolving) markFix(resolving.finding, resolving.kind);
     toast("Sent to Claude Code as your reply.");
+    renderCard();
+    renderBanner();
   } catch (e) {
     toast(e.message);
   }
