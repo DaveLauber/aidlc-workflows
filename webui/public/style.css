@@ -15,6 +15,7 @@ body { margin:0; font:14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
 .btn.pulse { animation:pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { box-shadow:0 0 0 6px rgba(31,138,76,.25); } }
 #banner { display:flex; gap:10px; align-items:center; padding:10px 14px; background:#fffbea; border-bottom:1px solid #eadfb0; flex-wrap:wrap; }
+#banner[hidden] { display:none; }
 #banner .msg { flex:1; min-width:240px; }
 main { flex:1; display:grid; grid-template-columns:210px 1fr 380px; min-height:0; }
 #stages { overflow:auto; border-right:1px solid var(--line); background:var(--panel); padding:8px 0; }

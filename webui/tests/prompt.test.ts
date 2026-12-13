@@ -55,3 +55,16 @@ test("a working session is busy", () => {
 test("an empty screen shows nothing", () => {
   expect(detectPrompt(["", ""]).kind).toBe("none");
 });
+
+test("the newer input box between two rules, with a suggested reply, is input", () => {
+  const p = detectPrompt([
+    "  The User Stories summary is still open. Reply with your choice for question 4.",
+    "",
+    "✻ Baked for 7s · done 6:03 PM",
+    "",
+    "──────────────────────────────────────────",
+    "❯ Choose B for question 4",
+    "──────────────────────────────────────────",
+  ]);
+  expect(p).toEqual({ kind: "input", asksDone: false });
+});

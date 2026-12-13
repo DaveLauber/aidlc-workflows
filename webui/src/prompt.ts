@@ -57,7 +57,11 @@ export function detectPrompt(screen: string[]): Prompt {
     }
   }
 
-  if (tail.slice(-8).some((l) => INPUT_HINT.test(l))) {
+  // Newer Claude Code draws its input as "❯ " between two rules, with a
+  // suggested reply in grey after the marker.
+  const last = tail.slice(-8);
+  const boxed = last.some((l, i) => /^\s*❯(\s|$)/.test(l) && !OPTION.test(l) && /^\s*─{10,}/.test(last[i - 1] ?? ""));
+  if (boxed || last.some((l) => INPUT_HINT.test(l))) {
     const above = tail.slice(-30).join("\n");
     return { kind: "input", asksDone: ASKS_DONE.test(above) };
   }
