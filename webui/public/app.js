@@ -177,6 +177,9 @@ function renderChat() {
     const refId = q.ref ? mentionedIds({ refs: [q.ref.split(" ")[0]], words: prompt.about?.words || [] })[0] : null;
     const head = el("div", {}, el("strong", {}, `${q.n}. `), refId ? el("button", { type: "button", class: "ref", title: "Show it in the graph", onclick: () => { const n = gnode(refId); if (n?.stage) viewStage = n.stage; selEdge = null; trail = [refId]; renderAll(); } }, q.ref) : q.ref ? el("strong", {}, `${q.ref} `) : null);
     const row = el("div", { class: "cq" }, head, el("p", { class: "qt" }, q.text));
+    // What the answers this question names say now, so a choice that clashes with them is visible.
+    const says = [...new Set(`${q.ref} ${q.text} ${q.options.join(" ")}`.match(/\bQ\d+\b/g) || [])].map(answerSays).filter(Boolean);
+    if (says.length) row.append(el("div", { class: "box why" }, el("strong", {}, "Your answers now: "), ...says.flatMap((t, i) => (i ? [el("br"), t] : [t]))));
     for (const o of q.options) {
       const c = el("button", { type: "button", class: "ch", onclick: () => set(o) }, o);
       chips.push(c);
@@ -186,6 +189,15 @@ function renderChat() {
     box.append(row);
   }
   box.append(el("button", { type: "button", class: "btn accept", style: "margin-top:8px", onclick: sendChatAnswers }, "Send answers"));
+}
+// The person's answer to a question Claude names by number: in the stage the reply names, else the current one, else any.
+function answerSays(qid) {
+  const slugs = new Set(record?.stages.map((s) => s.slug) || []);
+  const order = [...(prompt.about?.words || []).filter((w) => slugs.has(w)), record?.current, viewStage, ...slugs];
+  const q = order.map((sl) => stageBySlug(sl)?.questions.find((x) => x.id === qid && x.answered)).find(Boolean);
+  if (!q) return null;
+  const o = q.options.find((x) => x.key === q.chosen);
+  return `${qid} (${q.title}): ${o ? `${o.key}. ${o.text}` : q.answer}`;
 }
 async function sendChatAnswers() {
   const qs = chatQs();

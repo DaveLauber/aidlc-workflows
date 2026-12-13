@@ -53,7 +53,7 @@ export interface GraphInput {
   requirementFiles: string[];
   storyFiles: string[];
   storyTraceFiles: string[];
-  findings: { id: string; severity: string; finding: string; action: string; status: string; stage: string; review: string; location: string }[];
+  findings: { id: string; severity: string; finding: string; action: string; status: string; stage: string; review: string; location: string; resolutions?: Resolution[] }[];
   sidecars: { file: string; data: unknown }[];
 }
 
@@ -93,7 +93,7 @@ export function actionChoices(action: string): string[] {
     .split(/,\s+or\s+/)
     .map((p) => p.trim().replace(/\.$/, ""))
     .filter((p) => p.length > 0);
-  if (parts.length < 2) return [action.trim()];
+  if (parts.length < 2) return [action.trim().replace(/\.$/, "")];
   return parts.map((p, i) => (i === 0 ? p : p.charAt(0).toUpperCase() + p.slice(1)));
 }
 
@@ -113,8 +113,29 @@ export function recheckMessage(f: { id: string; stage: string }): string {
   return `Please have the reviewer re-check review finding ${f.id} (${f.stage}) now that it is fixed, so it is closed.`;
 }
 
-export function findingResolutions(f: { id: string; stage: string; action: string }): Resolution[] {
-  return actionChoices(f.action).map((choice) => ({ label: choice, message: fixMessage(f, choice) }));
+// An answer of the person's that a finding names: its id and what it says now.
+export interface NamedAnswer {
+  q: string;
+  says: string;
+}
+
+// When a finding names one of the person's answers, the clash starts there. A
+// fix that only edits documents leaves that answer as it is, so the next
+// review finds the same clash again; changing the answer comes first.
+export function findingResolutions(f: { id: string; stage: string; action: string }, answers: NamedAnswer[] = []): Resolution[] {
+  const fromAnswers: Resolution[] = answers.map((a, i) => ({
+    label: `Change my answer to ${a.q}`,
+    effects: `${a.q} now says: "${a.says}". Claude asks you what it should say, updates ${a.q} and then the documents, so the next review can't find this again.`,
+    recommended: i === 0,
+    message: `Please resolve review finding ${f.id} (${f.stage}) at its source: my answer to ${a.q} ("${a.says}") is part of the clash. Show me what ${a.q} says now and ask me how to change it. Then update ${a.q} in the questions file and the documents to match, and have the reviewer re-check ${f.id} so it is closed.`,
+  }));
+  const named = answers.map((a) => a.q).join(" and ");
+  const fromAction = actionChoices(f.action).map((choice) => ({
+    label: choice,
+    ...(named ? { effects: `Only changes the documents. While ${named} still says what it says now, the next review can find this again.` } : {}),
+    message: fixMessage(f, choice),
+  }));
+  return [...fromAnswers, ...fromAction];
 }
 
 export function buildGraph(input: GraphInput): Graph {
@@ -264,7 +285,7 @@ export function buildGraph(input: GraphInput): Graph {
             sideB: nodes.get(b)?.title ?? "",
             why: f.finding,
             finding: { id: f.id, stage: f.stage },
-            resolutions: findingResolutions(f),
+            resolutions: f.resolutions ?? findingResolutions(f),
           },
         });
       }

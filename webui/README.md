@@ -35,6 +35,7 @@ command it starts.
 | Questions asked in chat | When Claude Code's reply asks numbered questions that are in no file, the banner says so (and hides Done) and the right panel shows each one with the choices read from its "A, or B?" wording and a text box; **Send answers** types them all as one reply | Your own turn |
 | Review findings | Coloured by severity: Critical thick dark red, Major red, Minor amber. A review that is still running (its verdict not recorded yet) is shown as soon as the reviewer writes it, marked as such on the card | Nothing |
 | "Claude Code is talking about" chips | The findings, stories, requirements and questions named in Claude Code's latest reply; click one to focus it. With **Follow Claude** on, the graph focuses the first one each time Claude names something new | Nothing |
+| **Change my answer to Qn** | Offered first when a finding names one of your answers, with what that answer says now: a clash that starts in an answer comes back at the next review if only the documents change, so Claude asks you how the answer should read, updates it, then the documents | Your own turn |
 | **Re-check R-nn** (banner and finding card) | Shows after a fix is sent and stays until the reviewer's new review marks the finding fixed; asks the reviewer to look again. The ⊗ goes away once the finding is closed | Your own turn |
 | Yellow **Change** | Picks the change option, then opens a list of open review findings and conflicts to tick, plus your own words; **Send** types it | Your own turn, with your words |
 

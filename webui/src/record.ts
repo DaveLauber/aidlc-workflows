@@ -2,7 +2,7 @@
 // from the files the engine already writes. Read-only: nothing here writes.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
-import { buildGraph, findingIsOpen, findingResolutions, type Graph, recheckMessage, type Resolution } from "./graph.ts";
+import { buildGraph, findingIsOpen, findingResolutions, type Graph, type NamedAnswer, recheckMessage, type Resolution } from "./graph.ts";
 import { type Question, readQuestionsFile } from "./questions.ts";
 
 export interface IntentRef {
@@ -383,6 +383,18 @@ export function readRecord(project: string, pick?: { space: string; dir: string 
   }
   for (const [stage, r] of latest) {
     view.findings.push(...parseFindings(safeRead(r.file) ?? "", stage, relative(project, r.file)).map((f) => ({ ...f, draft: r.draft })));
+  }
+  // A finding that names one of the person's answers offers changing that answer first.
+  for (const f of view.findings) {
+    const qs = view.stages.find((s) => s.slug === f.stage)?.questions ?? [];
+    const answers: NamedAnswer[] = [];
+    for (const id of new Set(`${f.location} ${f.finding}`.match(/\bQ\d+\b/g) ?? [])) {
+      const q = qs.find((x) => x.id === id && x.answered);
+      if (!q) continue;
+      const opt = q.options.find((o) => o.key === q.chosen);
+      answers.push({ q: id, says: opt ? `${opt.key}. ${opt.text}` : q.answer });
+    }
+    if (answers.length) f.resolutions = findingResolutions(f, answers);
   }
   view.graph = buildGraph({
     project,

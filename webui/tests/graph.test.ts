@@ -1,7 +1,7 @@
 // Checks the decision graph built from a record: which items appear, which
 // links join them, and the contradictions with their ways out.
 import { expect, test } from "bun:test";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { actionChoices, findingIsOpen } from "../src/graph.ts";
@@ -74,5 +74,22 @@ test("an option's conflict from the decisions file shows only while that option 
 
 test("a required action splits into choices only at ', or '", () => {
   expect(actionChoices("Do this, or do that.")).toEqual(["Do this", "Do that"]);
-  expect(actionChoices("Add a target in seconds.")).toEqual(["Add a target in seconds."]);
+  expect(actionChoices("Add a target in seconds.")).toEqual(["Add a target in seconds"]);
+});
+
+test("a finding that names one of my answers offers changing that answer first", () => {
+  const root = mkdtempSync(join(tmpdir(), "webui-answer-"));
+  cpSync(join(import.meta.dir, "fixtures", "sample"), root, { recursive: true });
+  const dir = join(root, "aidlc/spaces/default/intents/260101-todo-app/ideation/intent-capture/reviews");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "review-01.md"),
+    "| ID | Severity | Location | Finding | Required action | Status |\n|---|---|---|---|---|---|\n| R-04 | Major | intent.md | Q1 says one thing and the statement another. | Reword the statement. | New |\n",
+  );
+  const f = readRecord(root).findings.find((x) => x.stage === "intent-capture" && x.id === "R-04");
+  expect(f?.resolutions.map((r) => r.label)).toEqual(["Change my answer to Q1", "Reword the statement"]);
+  expect(f?.resolutions[0]?.recommended).toBe(true);
+  expect(f?.resolutions[0]?.message).toContain("ask me how to change it");
+  expect(f?.resolutions[1]?.effects).toContain("the next review can find this again");
+  rmSync(root, { recursive: true, force: true });
 });
