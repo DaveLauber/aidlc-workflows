@@ -1,0 +1,75 @@
+# AI-DLC web UI
+
+A local page for steering an AI-DLC run in Claude Code with the mouse. It shows
+the decision graph of your record (questions, the requirements they shape, and
+the review findings on them), a card for each question with its options, pros
+and cons, and buttons for whatever Claude Code is waiting on. The real terminal
+sits underneath, so you can always type yourself.
+
+## Start it
+
+```bash
+cd webui && bun install          # once
+bun src/main.ts --project /path/to/your/project
+```
+
+Open the link it prints (it carries a one-time token). Then press
+**Start Claude Code** or **Continue last session**. The UI starts `claude` in
+your project folder, the same as typing it in a terminal, with your normal
+Claude Code settings and permission prompts.
+
+Options: `--port 4777` (default), `--claude "claude --model opus"` to change the
+command it starts.
+
+## What each button does
+
+| You do | The UI does | AI-DLC sees |
+| --- | --- | --- |
+| Pick an option on a question card | Writes `[Answer]: <letter>` under that question in the stage's questions file | The same edit you would make by hand |
+| Green **Done** | Types `done` and Enter into Claude Code | Your own turn |
+| Green **Accept** on a Claude Code choice | Moves to the first option and presses Enter | Your own pick |
+| Yellow **Change** | Picks the change option, then opens a list of open review findings and conflicts to tick, plus your own words; **Send** types it | Your own turn, with your words |
+
+Nothing is sent on its own: `done` goes only when you press Done. The UI never
+writes the audit trail, the state file or any artifact; the `[Answer]:` line is
+its only file write, and it refuses when the file changed since the page showed
+it.
+
+## Pros and cons on every question
+
+Turn on the `webui-decisions` plugin (`plugins/webui-decisions/`). Its team rule
+asks the agent to give every option pros, cons and what it changes, with a
+recommendation, and to keep a `<stage>-questions.decisions.json` file next to
+each questions file. The cards and the red conflict lines in the graph come from
+that file. Without it, cards show the questions file's own text.
+
+## Safety
+
+- Listens on 127.0.0.1 only and checks the host name, so other machines and
+  rebinding tricks cannot reach it.
+- Every API call and the terminal connection need the token from the start-up
+  link, so another web page open in your browser cannot type into the session.
+- The only file it writes is a questions file inside the record you picked.
+
+## Limits
+
+- Claude Code only for now.
+- Which prompt Claude Code shows is read from the terminal screen. If it is read
+  wrong, the buttons may be missing or stale; the terminal still works.
+- If you stop the UI, Claude Code stops with it. Pick the conversation up again
+  with **Continue last session**, or `claude --continue` in a normal terminal.
+
+## Tests
+
+```bash
+cd webui && bun test tests
+```
+
+The tests use a made-up sample record (`tests/fixtures/sample/`) and a stand-in
+for Claude Code (`tests/fixtures/fake-claude.ts`). To try the page without
+Claude Code:
+
+```bash
+cp -r tests/fixtures/sample /tmp/demo
+bun src/main.ts --project /tmp/demo --claude "bun $PWD/tests/fixtures/fake-claude.ts"
+```

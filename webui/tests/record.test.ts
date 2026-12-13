@@ -1,0 +1,60 @@
+// Checks the read-only view of a record built from the files AI-DLC writes.
+import { expect, test } from "bun:test";
+import { join } from "node:path";
+import { parseAudit, readRecord } from "../src/record.ts";
+
+const PROJECT = join(import.meta.dir, "fixtures", "sample");
+
+test("stages, the current stage and its questions come from state, audit and questions files", () => {
+  const v = readRecord(PROJECT);
+  expect(v.intent?.dir).toBe("260101-todo-app");
+  expect(v.scope).toBe("mvp");
+  expect(v.current).toBe("requirements-analysis");
+  expect(v.stages.map((s) => [s.slug, s.phase, s.status])).toEqual([
+    ["workspace-scaffold", "initialization", "done"],
+    ["intent-capture", "ideation", "done"],
+    ["requirements-analysis", "inception", "current"],
+    ["user-stories", "inception", "todo"],
+  ]);
+  const ra = v.stages[2];
+  expect(ra?.questionsFile).toBe(
+    "aidlc/spaces/default/intents/260101-todo-app/inception/requirements-analysis/requirements-analysis-questions.md",
+  );
+  expect(ra?.questions.map((q) => q.answered)).toEqual([false, false, false]);
+});
+
+test("the pros and cons sidecar attaches to its question", () => {
+  const ra = readRecord(PROJECT).stages[2];
+  const q1 = ra?.questions[0];
+  expect(q1?.detail?.recommendation).toBe("A");
+  expect(q1?.detail?.options?.B?.cons).toContain("Parents cannot tidy the list");
+  expect(ra?.questions[1]?.detail).toBeNull();
+});
+
+test("requirements, review findings and the decision log are read", () => {
+  const v = readRecord(PROJECT);
+  expect(v.requirements.map((r) => r.id)).toEqual(["FR1", "FR2", "FR3"]);
+  expect(v.findings.map((f) => [f.id, f.severity, f.refs])).toEqual([
+    ["R-01", "Major", ["FR3", "Q1"]],
+    ["R-02", "Minor", ["FR2"]],
+  ]);
+  expect(v.log[0]?.kind).toBe("STAGE_STARTED");
+  expect(v.log.some((e) => e.text === "You approved: Approve" && e.stage === "intent-capture")).toBe(true);
+});
+
+test("a backward jump reopens the stages after its target", () => {
+  const events = parseAudit(
+    [
+      "## Stage Jump\n**Timestamp**: 2026-01-02T00:00:00Z\n**Event**: STAGE_JUMPED\n**Direction**: BACKWARD\n**Target**: intent-capture",
+      "## Gate\n**Timestamp**: 2026-01-02T00:00:01Z\n**Event**: GATE_APPROVED\n**Stage**: intent-capture",
+    ].join("\n\n---\n\n"),
+  );
+  expect(events.map((e) => e.event)).toEqual(["STAGE_JUMPED", "GATE_APPROVED"]);
+  expect(events[0]?.fields.Target).toBe("intent-capture");
+});
+
+test("a project with no record gives an empty view", () => {
+  const v = readRecord(join(import.meta.dir, "fixtures"));
+  expect(v.intent).toBeNull();
+  expect(v.stages).toEqual([]);
+});

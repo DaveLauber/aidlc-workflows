@@ -1,0 +1,360 @@
+// Builds the page's view of one AI-DLC record (aidlc/spaces/<space>/intents/<dir>)
+// from the files the engine already writes. Read-only: nothing here writes.
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, dirname, join, relative, sep } from "node:path";
+import { type Question, readQuestionsFile } from "./questions.ts";
+
+export interface IntentRef {
+  space: string;
+  dir: string;
+  path: string;
+  active: boolean;
+}
+
+export interface AuditEvent {
+  time: string;
+  event: string;
+  title: string;
+  fields: Record<string, string>;
+}
+
+export interface OptionDetail {
+  summary?: string;
+  pros?: string[];
+  cons?: string[];
+  changes?: string[];
+}
+
+export interface QuestionDetail {
+  why_now?: string;
+  recommendation?: string;
+  options?: Record<string, OptionDetail>;
+  conflicts?: { with: string; note: string; option?: string }[];
+}
+
+export interface StageView {
+  slug: string;
+  number: string;
+  phase: string;
+  status: "done" | "current" | "todo";
+  questionsFile: string | null;
+  questions: (Question & { detail: QuestionDetail | null })[];
+}
+
+export interface Finding {
+  id: string;
+  severity: string;
+  location: string;
+  finding: string;
+  action: string;
+  status: string;
+  stage: string;
+  review: string;
+  refs: string[];
+}
+
+export interface Requirement {
+  id: string;
+  stage: string;
+  sources: string[];
+}
+
+export interface LogEntry {
+  time: string;
+  kind: string;
+  stage: string;
+  text: string;
+}
+
+export interface RecordView {
+  project: string;
+  intents: IntentRef[];
+  intent: IntentRef | null;
+  scope: string;
+  stages: StageView[];
+  current: string | null;
+  gatePending: string | null;
+  requirements: Requirement[];
+  findings: Finding[];
+  log: LogEntry[];
+  readAt: string;
+}
+
+const PHASES: Record<string, string> = {
+  "0": "initialization",
+  "1": "ideation",
+  "2": "inception",
+  "3": "construction",
+  "4": "operation",
+};
+
+function safeRead(path: string): string | null {
+  try {
+    return readFileSync(path, "utf-8");
+  } catch {
+    return null;
+  }
+}
+
+function dirs(path: string): string[] {
+  try {
+    return readdirSync(path, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && !d.name.startsWith("."))
+      .map((d) => d.name)
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+export function listIntents(project: string): IntentRef[] {
+  const spacesRoot = join(project, "aidlc", "spaces");
+  const activeSpace = (safeRead(join(project, "aidlc", "active-space")) ?? "").trim();
+  const found: IntentRef[] = [];
+  for (const space of dirs(spacesRoot)) {
+    const intentsRoot = join(spacesRoot, space, "intents");
+    const activeIntent = (safeRead(join(intentsRoot, "active-intent")) ?? "").trim();
+    for (const dir of dirs(intentsRoot)) {
+      const path = join(intentsRoot, dir);
+      if (!existsSync(join(path, "aidlc-state.md"))) continue;
+      found.push({ space, dir, path, active: dir === activeIntent && (activeSpace === "" || activeSpace === space) });
+    }
+  }
+  return found;
+}
+
+// The record the page shows when the person has not picked one: the active
+// cursor's, else the one whose state changed last.
+export function defaultIntent(intents: IntentRef[]): IntentRef | null {
+  const active = intents.find((i) => i.active);
+  if (active) return active;
+  let best: IntentRef | null = null;
+  let bestTime = -1;
+  for (const i of intents) {
+    const t = statSync(join(i.path, "aidlc-state.md")).mtimeMs;
+    if (t > bestTime) {
+      best = i;
+      bestTime = t;
+    }
+  }
+  return best;
+}
+
+function stateField(state: string, name: string): string {
+  const m = new RegExp(`^- \\*\\*${name}\\*\\*:[ \\t]*(.*)$`, "m").exec(state);
+  return (m?.[1] ?? "").trim();
+}
+
+export function parseAudit(text: string): AuditEvent[] {
+  const events: AuditEvent[] = [];
+  for (const chunk of text.split(/\n---\s*\n/)) {
+    const fields: Record<string, string> = {};
+    let title = "";
+    for (const line of chunk.split(/\r?\n/)) {
+      const h = /^##\s+(.*)$/.exec(line);
+      if (h) title = (h[1] ?? "").trim();
+      const f = /^\*\*([^*]+)\*\*:\s?(.*)$/.exec(line);
+      if (f) fields[(f[1] ?? "").trim()] = (f[2] ?? "").trim();
+    }
+    if (fields.Event && fields.Timestamp) {
+      events.push({ time: fields.Timestamp, event: fields.Event, title, fields });
+    }
+  }
+  return events;
+}
+
+function readAudit(intentPath: string): AuditEvent[] {
+  const all: AuditEvent[] = [];
+  for (const dir of [join(intentPath, "audit"), join(intentPath, ".aidlc-engine", "audit")]) {
+    let names: string[] = [];
+    try {
+      names = readdirSync(dir).filter((n) => n.endsWith(".md"));
+    } catch {
+      continue;
+    }
+    for (const n of names) all.push(...parseAudit(safeRead(join(dir, n)) ?? ""));
+  }
+  // Stable sort keeps a shard's own order for events in the same second.
+  return all.map((e, i) => ({ e, i })).sort((a, b) => a.e.time.localeCompare(b.e.time) || a.i - b.i).map((x) => x.e);
+}
+
+function walk(root: string, match: (name: string) => boolean, out: string[] = []): string[] {
+  let entries: import("node:fs").Dirent[] = [];
+  try {
+    entries = readdirSync(root, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const e of entries) {
+    if (e.name.startsWith(".") || e.name === "audit") continue;
+    const p = join(root, e.name);
+    if (e.isDirectory()) walk(p, match, out);
+    else if (e.isFile() && match(e.name)) out.push(p);
+  }
+  return out;
+}
+
+export function sidecarPath(questionsFile: string): string {
+  return questionsFile.replace(/\.md$/, ".decisions.json");
+}
+
+function readSidecar(questionsFile: string): Record<string, QuestionDetail> {
+  const raw = safeRead(sidecarPath(questionsFile));
+  if (raw === null) return {};
+  try {
+    const parsed = JSON.parse(raw) as { questions?: Record<string, QuestionDetail> };
+    return parsed && typeof parsed.questions === "object" && parsed.questions !== null ? parsed.questions : {};
+  } catch {
+    return {};
+  }
+}
+
+function parseFindings(text: string, stage: string, review: string): Finding[] {
+  const out: Finding[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (!/^\|\s*R-\d+/.test(line)) continue;
+    const cells = line
+      .split("|")
+      .slice(1, -1)
+      .map((c) => c.trim());
+    if (cells.length < 6) continue;
+    const [id, severity, location, finding, action, status] = cells as [string, string, string, string, string, string];
+    const refs = [...new Set([...`${location} ${finding} ${action}`.matchAll(/\b(N?FR\d+|Q\d+)\b/g)].map((m) => m[1] ?? ""))];
+    out.push({ id, severity, location, finding, action, status, stage, review, refs });
+  }
+  return out;
+}
+
+function stageOf(path: string, intentPath: string): string {
+  const parts = relative(intentPath, path).split(sep);
+  return parts.length >= 2 ? (parts.at(-2) ?? "") : "";
+}
+
+function logText(e: AuditEvent): string | null {
+  const f = e.fields;
+  switch (e.event) {
+    case "STAGE_STARTED":
+      return "Stage started";
+    case "STAGE_COMPLETED":
+      return "Stage completed";
+    case "STAGE_AWAITING_APPROVAL":
+      return "Waiting for your approval";
+    case "GATE_APPROVED":
+      return `You approved: ${f["Person Reply"] ?? f["User Input"] ?? "Approve"}`;
+    case "GATE_REJECTED":
+      return `You asked for changes: ${(f.Feedback ?? "").replace(/\\n/g, " ")}`;
+    case "QUESTION_ANSWERED":
+      return `You answered: ${f["Person Reply"] ?? f.Details ?? ""}${f.Details && f.Details !== f["Person Reply"] ? ` (${f.Details})` : ""}`;
+    case "SUMMARY_CONFIRMATION_RECORDED":
+      return `Summary confirmed: ${f["Person Reply"] ?? f.Details ?? ""}`;
+    case "QUESTION_REPLIED":
+      return `${f.Question ?? "Question"}: ${f.Reply ?? ""}`;
+    case "STAGE_JUMPED":
+      return `Went ${(f.Direction ?? "").toLowerCase()} from ${f.Source ?? "?"} to ${f.Target ?? "?"}`;
+    default:
+      return null;
+  }
+}
+
+export function readRecord(project: string, pick?: { space: string; dir: string }): RecordView {
+  const intents = listIntents(project);
+  const intent = (pick && intents.find((i) => i.space === pick.space && i.dir === pick.dir)) || defaultIntent(intents);
+  const view: RecordView = {
+    project,
+    intents,
+    intent,
+    scope: "",
+    stages: [],
+    current: null,
+    gatePending: null,
+    requirements: [],
+    findings: [],
+    log: [],
+    readAt: new Date().toISOString(),
+  };
+  if (!intent) return view;
+  const state = safeRead(join(intent.path, "aidlc-state.md")) ?? "";
+  view.scope = stateField(state, "Scope");
+  const planned = [...stateField(state, "Stages to Execute").matchAll(/(\d+)\.(\d+)\s*\(([^)]+)\)/g)].map((m) => ({
+    number: `${m[1]}.${m[2]}`,
+    phase: PHASES[m[1] ?? ""] ?? "",
+    slug: (m[3] ?? "").trim(),
+  }));
+  const inProgress = stateField(state, "In Progress");
+  const events = readAudit(intent.path);
+
+  // Stage status from the record: a backward jump reopens every stage after its target.
+  const status = new Map<string, StageView["status"]>();
+  const order = planned.map((p) => p.slug);
+  let awaiting: string | null = null;
+  for (const e of events) {
+    const stage = e.fields.Stage ?? "";
+    if (e.event === "STAGE_COMPLETED") status.set(stage, "done");
+    if (e.event === "STAGE_STARTED" && status.get(stage) !== "done") status.set(stage, "current");
+    if (e.event === "STAGE_JUMPED" && (e.fields.Direction ?? "") === "BACKWARD") {
+      const from = order.indexOf(e.fields.Target ?? "");
+      if (from >= 0) for (const s of order.slice(from)) status.set(s, "todo");
+      awaiting = null;
+    }
+    if (e.event === "STAGE_AWAITING_APPROVAL") awaiting = stage;
+    if ((e.event === "GATE_APPROVED" || e.event === "GATE_REJECTED") && stage === awaiting) awaiting = null;
+    const text = logText(e);
+    if (text !== null) view.log.push({ time: e.time, kind: e.event, stage, text });
+  }
+  view.gatePending = awaiting;
+  view.log.reverse();
+  if (view.log.length > 300) view.log.length = 300;
+
+  const qFiles = walk(intent.path, (n) => n.endsWith("-questions.md"));
+  const byStage = new Map<string, string>();
+  for (const f of qFiles) byStage.set(stageOf(f, intent.path), f);
+
+  for (const p of planned) {
+    const file = byStage.get(p.slug) ?? null;
+    let questions: StageView["questions"] = [];
+    if (file) {
+      const details = readSidecar(file);
+      try {
+        questions = readQuestionsFile(file).questions.map((q) => ({ ...q, detail: details[q.id] ?? null }));
+      } catch {
+        questions = [];
+      }
+    }
+    let st = status.get(p.slug) ?? "todo";
+    if (p.slug === inProgress) st = "current";
+    else if (st === "current") st = "done";
+    view.stages.push({
+      ...p,
+      status: st,
+      questionsFile: file ? relative(project, file) : null,
+      questions,
+    });
+  }
+  view.current = inProgress || null;
+
+  for (const f of walk(intent.path, (n) => n === "traceability.json")) {
+    try {
+      const parsed = JSON.parse(safeRead(f) ?? "{}") as { requirements?: { id?: unknown; sources?: unknown }[] };
+      for (const r of parsed.requirements ?? []) {
+        if (typeof r.id !== "string") continue;
+        const sources = Array.isArray(r.sources) ? r.sources.filter((s): s is string => typeof s === "string") : [];
+        view.requirements.push({ id: r.id, stage: basename(dirname(f)), sources });
+      }
+    } catch {
+      /* a half-written file is read again on the next change */
+    }
+  }
+
+  // Only the newest review per stage counts: older rounds were superseded.
+  const latest = new Map<string, string>();
+  for (const f of walk(intent.path, (n) => /^review-\d+\.md$/.test(n))) {
+    const stage = basename(dirname(dirname(f)));
+    const prev = latest.get(stage);
+    const num = (p: string) => Number(/(\d+)/.exec(basename(p))?.[1] ?? 0);
+    if (!prev || num(f) > num(prev)) latest.set(stage, f);
+  }
+  for (const [stage, f] of latest) {
+    view.findings.push(...parseFindings(safeRead(f) ?? "", stage, relative(project, f)));
+  }
+  return view;
+}

@@ -1,0 +1,7 @@
+{
+  "requirements": [
+    {"id": "FR1", "sources": ["intent:Q1"]},
+    {"id": "FR2", "sources": ["intent:Q2", "requirements:Q2"]},
+    {"id": "FR3", "sources": ["requirements:Q1", "intent:Q1"]}
+  ]
+}
