@@ -72,7 +72,7 @@ test("a click writes the answer, and only into a questions file of the record", 
 test("Done types done, Accept and Change pick from the picker, a change request is typed", async () => {
   await call("/api/session/start", { mode: "new" });
   await waitFor(() => srv.session.prompt().kind === "input");
-  expect(srv.session.prompt()).toEqual({ kind: "input", asksDone: true });
+  expect(srv.session.prompt()).toMatchObject({ kind: "input", asksDone: true });
 
   await call("/api/done", {});
   await waitFor(() => srv.session.prompt().kind === "choice");

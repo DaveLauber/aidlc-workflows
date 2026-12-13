@@ -31,6 +31,8 @@ command it starts.
 | Click an item in the graph | Focuses on it: what it links to in full colour, the next ring faded, a trail to walk back | Nothing |
 | Click a line or a ⊗ | Explains the link and the file it comes from; for a contradiction, both sides and the ways to resolve it | Nothing |
 | Click a way to resolve | Shows the exact reply and what it touches (for example an approved stage AI-DLC will reopen); **Send** types it. The reply also asks the reviewer to re-check the finding, because a fix alone leaves it open | Your own turn |
+| **Looks correct** / **Request changes** (banner and summary card) | Shows when Claude Code asks you to confirm a stage summary. AI-DLC takes that confirmation only as your reply in chat, so the buttons type it; Request changes opens the change dialog | Your own turn |
+| "Claude Code is talking about" chips | The findings, stories, requirements and questions named in Claude Code's latest reply; click one to focus it. With **Follow Claude** on, the graph focuses the first one each time Claude names something new | Nothing |
 | **Re-check R-nn** (banner and finding card) | Shows after a fix is sent and stays until the reviewer's new review marks the finding fixed; asks the reviewer to look again. The ⊗ goes away once the finding is closed | Your own turn |
 | Yellow **Change** | Picks the change option, then opens a list of open review findings and conflicts to tick, plus your own words; **Send** types it | Your own turn, with your words |
 

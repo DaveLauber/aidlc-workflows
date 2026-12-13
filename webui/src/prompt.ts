@@ -11,7 +11,7 @@ export interface ChoiceOption {
 
 export type Prompt =
   | { kind: "choice"; question: string; options: ChoiceOption[] }
-  | { kind: "input"; asksDone: boolean }
+  | { kind: "input"; asksDone: boolean; asksSummary: boolean; about: About }
   | { kind: "busy" }
   | { kind: "none" };
 
@@ -20,6 +20,45 @@ const BUSY = /esc to interrupt/i;
 const INPUT_HINT = /\? for shortcuts|^\s*[│|]?\s*>\s|^\s*❯\s*$|^\s*>\s*$/;
 const ASKS_DONE =
   /\b(?:tell me|type|say|reply(?: with)?|send|write)\s+["'“*`]*done\b|\bwhen you(?:'re| are) (?:finished|ready)[^.]*\bdone\b/i;
+
+// What Claude Code's latest reply talks about: record ids, and hyphenated
+// words the page matches against stage names.
+export interface About {
+  refs: string[];
+  words: string[];
+}
+
+const REF = /\b(R-\d+|N?FR\d+|US\d+(?:\.\d+)?|Q\d+)\b/g;
+const WORD = /\b[a-z]+(?:-[a-z]+)+\b/g;
+const SUMMARY_ASK = /looks correct/i;
+const SUMMARY_CHANGE = /request changes/i;
+
+// The reply is everything between the person's last echoed turn ("❯ text")
+// and the input box's rule at the bottom.
+export function lastReply(lines: string[]): string {
+  let end = lines.length;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (/^\s*─{10,}/.test(lines[i] ?? "")) {
+      end = i;
+      if (/^\s*❯/.test(lines[i + 1] ?? "") || /^\s*>/.test(lines[i + 1] ?? "")) break;
+    }
+  }
+  let start = 0;
+  for (let i = end - 1; i >= 0; i--) {
+    if (/^\s*[❯>]\s+\S/.test(lines[i] ?? "")) {
+      start = i + 1;
+      break;
+    }
+  }
+  return lines.slice(start, end).join("\n");
+}
+
+export function aboutOf(text: string): About {
+  return {
+    refs: [...new Set([...text.matchAll(REF)].map((m) => m[1] ?? ""))].slice(0, 12),
+    words: [...new Set(text.match(WORD) ?? [])].slice(0, 40),
+  };
+}
 
 export function detectPrompt(screen: string[]): Prompt {
   const lines = screen.map((l) => l.replace(/\s+$/, ""));
@@ -63,7 +102,14 @@ export function detectPrompt(screen: string[]): Prompt {
   const boxed = last.some((l, i) => /^\s*❯(\s|$)/.test(l) && !OPTION.test(l) && /^\s*─{10,}/.test(last[i - 1] ?? ""));
   if (boxed || last.some((l) => INPUT_HINT.test(l))) {
     const above = tail.slice(-30).join("\n");
-    return { kind: "input", asksDone: ASKS_DONE.test(above) };
+    const reply = lastReply(lines);
+    return {
+      kind: "input",
+      asksDone: ASKS_DONE.test(above),
+      // AI-DLC takes the summary confirmation only as the person's own reply in chat.
+      asksSummary: SUMMARY_ASK.test(reply) && SUMMARY_CHANGE.test(reply),
+      about: aboutOf(reply),
+    };
   }
   return { kind: "none" };
 }

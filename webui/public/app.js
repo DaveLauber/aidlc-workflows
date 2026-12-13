@@ -55,6 +55,7 @@ async function loadRecord() {
     return;
   }
   session = record.session || session;
+  followClaude();
   if (!viewStage || !record.stages.some((s) => s.slug === viewStage)) viewStage = record.current || record.stages.find((s) => s.questions.length)?.slug || null;
   renderAll();
 }
@@ -91,6 +92,63 @@ function awaitingRecheck() {
 const findingOf = (ref) => ref && record?.findings.find((x) => x.id === ref.id && x.stage === ref.stage);
 const hhmm = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
+// ---------- what Claude Code is talking about ----------
+let follow = localStorage.getItem("aidlc-webui-follow") !== "off";
+let aboutKey = "";
+let aboutIds = [];
+let aboutStage = null; // a stage Claude's latest reply names
+// Turns the ids in Claude's latest reply into graph items. A stage named in the
+// reply (a path or its name) decides which stage a Q or R number belongs to.
+function mentionedIds(about) {
+  if (!record || !about) return [];
+  const slugs = new Set(record.stages.map((s) => s.slug));
+  const hinted = about.words.filter((w) => slugs.has(w));
+  aboutStage = hinted[0] || null;
+  const stages = [...hinted, record.current, viewStage].filter(Boolean);
+  const has = (id) => Boolean(gnode(id));
+  const out = [];
+  for (const ref of about.refs) {
+    let id = null;
+    if (/^R-\d+$/.test(ref)) id = stages.map((s) => `f:${s}:${ref}`).find(has) || record.graph.nodes.find((n) => n.kind === "f" && n.label.startsWith(`${ref} `))?.id;
+    else if (/^Q\d+$/.test(ref)) id = stages.map((s) => `q:${s}:${ref}`).find(has);
+    else if (/^N?FR\d+$/.test(ref)) id = has(`r:${ref}`) ? `r:${ref}` : null;
+    else if (/^US\d+/.test(ref)) id = [`s:${ref}`, `s:${ref}.1`].find(has);
+    if (id && !out.includes(id)) out.push(id);
+  }
+  return out;
+}
+function followClaude() {
+  if (prompt.kind !== "input") return;
+  aboutIds = mentionedIds(prompt.about);
+  const key = aboutIds.join(" ");
+  if (key === aboutKey) return;
+  aboutKey = key;
+  if (follow && aboutIds.length) {
+    const n = gnode(aboutIds[0]);
+    if (n?.stage) viewStage = n.stage;
+    selEdge = null;
+    trail = [aboutIds[0]];
+  }
+}
+function renderAbout() {
+  const box = $("about");
+  box.replaceChildren();
+  box.hidden = !aboutIds.length && !session.running;
+  if (box.hidden) return;
+  box.append(el("span", { class: "quiet" }, aboutIds.length ? "Claude Code is talking about:" : "Claude Code's last reply names no answer, requirement, story or finding."));
+  for (const id of aboutIds) {
+    const n = gnode(id);
+    box.append(el("button", { type: "button", class: `chip ${n.kind}${trail.at(-1) === id ? " on" : ""}`, title: n.title, onclick: () => { if (n.stage) viewStage = n.stage; selEdge = null; trail = [id]; renderAll(); } }, n.kind === "q" ? `${n.stage} ${n.label.split(" ")[1]}` : n.label.split(" ")[0]));
+  }
+  const cb = el("input", { type: "checkbox" });
+  cb.checked = follow;
+  cb.onchange = () => {
+    follow = cb.checked;
+    localStorage.setItem("aidlc-webui-follow", follow ? "on" : "off");
+  };
+  box.append(el("label", { class: "follow" }, cb, " Follow Claude"));
+}
+
 function stageBySlug(slug) {
   return record?.stages.find((s) => s.slug === slug) || null;
 }
@@ -99,6 +157,7 @@ function currentStage() {
 }
 
 function renderAll() {
+  renderAbout();
   renderBar();
   renderStages();
   renderGraph();
@@ -515,8 +574,14 @@ function questionCard(card, stageSlug, qId) {
     const list = [...(od.pros || []).map((x) => el("li", { class: "pro" }, x)), ...(od.cons || []).map((x) => el("li", { class: "con" }, x)), ...(od.changes || []).map((x) => el("li", { class: "chg" }, x))];
     let other = null;
     if (o.key === "X") other = el("input", { placeholder: "Your own words", value: chosen ? q.answer.replace(/^X[.:)]?\s*/, "") : "" });
-    const pick = canWrite ? el("button", { type: "button", class: "btn pick", onclick: () => answer(st, q, o.key, other ? other.value : undefined) }, chosen ? "Chosen" : q.answered ? "Change to this" : "Choose") : null;
-    if (pick && chosen && o.key !== "X") pick.disabled = true;
+    // The summary confirmation counts only as the person's own reply in chat, so its buttons type it.
+    const isSummary = q.id === "Summary";
+    const pick = !canWrite
+      ? null
+      : isSummary
+        ? el("button", { type: "button", class: `btn pick ${/request changes/i.test(o.text) ? "change" : "accept"}`, onclick: () => (/request changes/i.test(o.text) ? openChange([], "Request changes: ") : reply(o.text)) }, "Reply with this")
+        : el("button", { type: "button", class: "btn pick", onclick: () => answer(st, q, o.key, other ? other.value : undefined) }, chosen ? "Chosen" : q.answered ? "Change to this" : "Choose");
+    if (pick && !isSummary && chosen && o.key !== "X") pick.disabled = true;
     put(
       el(
         "div",
@@ -529,6 +594,7 @@ function questionCard(card, stageSlug, qId) {
       ),
     );
   }
+  if (q.id === "Summary" && canWrite) put(el("p", { class: "quiet" }, "AI-DLC takes this confirmation only as your reply to Claude Code, so these buttons type it there."));
   if (q.answered && !q.chosen) put(el("div", { class: "box why" }, el("strong", {}, "Your answer: "), q.answer));
   if (!q.detail && q.options.length && q.id !== "Summary") put(el("div", { class: "box note" }, "No pros and cons were written for this question. With the webui-decisions plugin on, the agent writes them next to every questions file."));
   if (!canWrite && st.status === "done") put(el("p", { class: "quiet" }, "This stage is approved. To change an answer, ask Claude Code to go back to it."));
@@ -565,6 +631,13 @@ function renderBanner() {
     });
     return;
   }
+  if (prompt.kind === "input" && prompt.asksSummary) {
+    b.hidden = false;
+    b.append(el("span", { class: "msg" }, el("strong", {}, "Claude Code asks: "), `Does the ${aboutStage || st?.slug || ""} summary look correct?`.replace("the  ", "the ")));
+    b.append(el("button", { class: "btn accept", onclick: () => reply("Looks correct") }, "Looks correct"));
+    b.append(el("button", { class: "btn change", onclick: () => openChange([], "Request changes: ") }, "Request changes"));
+    return;
+  }
   const waiting = prompt.kind === "input" ? awaitingRecheck() : [];
   if (waiting.length) {
     b.hidden = false;
@@ -580,6 +653,15 @@ function renderBanner() {
     b.append(el("span", { class: "msg" }, openRequired.length ? `${openRequired.length} of ${required.length} questions in ${st.slug} still open.` : `All ${required.length} questions in ${st.slug} are answered.`, prompt.asksDone ? " Claude Code is waiting for done." : ""));
     if (open.length) b.append(el("button", { class: "btn", onclick: () => { viewStage = st.slug; trail = [`q:${st.slug}:${open[0].id}`]; renderAll(); } }, "Show next open question"));
     b.append(el("button", { class: `btn done${prompt.asksDone && !openRequired.length ? " pulse" : ""}`, onclick: sendDone }, "Done"));
+  }
+}
+
+async function reply(text) {
+  try {
+    await api("/api/type", { text });
+    toast(`Sent "${text}" to Claude Code.`);
+  } catch (e) {
+    toast(e.message);
   }
 }
 
@@ -602,7 +684,9 @@ async function choose(o, thenChange) {
 }
 
 // ---------- change request ----------
-function openChange(preset) {
+let changePrefix = "";
+function openChange(preset, prefix = "") {
+  changePrefix = prefix;
   const list = $("changeList");
   list.replaceChildren();
   const st = currentStage();
@@ -630,7 +714,7 @@ $("changeForm").addEventListener("submit", async (ev) => {
     return;
   }
   try {
-    await api("/api/type", { text: parts.join(" ") });
+    await api("/api/type", { text: changePrefix + parts.join(" ") });
     toast("Change request sent to Claude Code.");
   } catch (e) {
     toast(e.message);

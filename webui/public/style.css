@@ -122,3 +122,11 @@ dialog h3 { margin:0 0 4px; }
 #changeText { width:100%; font:inherit; margin-top:10px; padding:6px; }
 .row { display:flex; justify-content:flex-end; gap:8px; margin-top:12px; }
 #toast { position:fixed; bottom:38vh; left:50%; transform:translateX(-50%); background:#1d1d1b; color:#fff; padding:8px 16px; border-radius:8px; max-width:70vw; }
+#about { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:4px 12px 0; font-size:13px; }
+#about[hidden] { display:none; }
+#about .chip { border:1px solid var(--line, #ddd); background:#fff; border-radius:999px; padding:2px 10px; font-size:12px; cursor:pointer; }
+#about .chip.f { border-color:#f1c6c0; background:#fdf0ee; }
+#about .chip.s { background:#f6f2fd; }
+#about .chip.q { background:#f1f9f4; }
+#about .chip.on { outline:2px solid var(--blue, #2f6fde); }
+#about .follow { margin-left:auto; display:flex; align-items:center; gap:4px; color:#555; }

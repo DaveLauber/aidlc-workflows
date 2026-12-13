@@ -40,12 +40,12 @@ test("a permission prompt inside a box is a choice", () => {
 
 test("a plain numbered list in a message is not a choice", () => {
   const p = detectPrompt(["● Next steps:", "  1. Write the stories", "  2. Review them", "", "> ", "  ? for shortcuts"]);
-  expect(p).toEqual({ kind: "input", asksDone: false });
+  expect(p).toMatchObject({ kind: "input", asksDone: false });
 });
 
 test("the input box after a 'tell me done' turn asks for done", () => {
   const p = detectPrompt(["● Answer the questions in the file, then tell me done and I will continue.", "", "> ", "  ? for shortcuts"]);
-  expect(p).toEqual({ kind: "input", asksDone: true });
+  expect(p).toMatchObject({ kind: "input", asksDone: true });
 });
 
 test("a working session is busy", () => {
@@ -66,5 +66,31 @@ test("the newer input box between two rules, with a suggested reply, is input", 
     "❯ Choose B for question 4",
     "──────────────────────────────────────────",
   ]);
-  expect(p).toEqual({ kind: "input", asksDone: false });
+  expect(p).toMatchObject({ kind: "input", asksDone: false });
+});
+
+test("a summary confirmation asked in chat, and what the reply talks about", () => {
+  const p = detectPrompt([
+    "● R-08 is resolved in ideation/intent-capture/stakeholder-map.md, row 1.",
+    "──────────────────────────────────────────",
+    "❯ done",
+    "──────────────────────────────────────────",
+    "",
+    "● I still need one of two words from you. The user-stories summary confirmation is still blank in",
+    "  inception/user-stories/user-stories-questions.md. Q4 and US9.1 are settled. Reply with one of these:",
+    "  - Looks correct: I record it and the workflow moves to the next stage.",
+    "  - Request changes: tell me what to change.",
+    "",
+    "✻ Sautéed for 4s · done 6:30 PM",
+    "",
+    "──────────────────────────────────────────",
+    "❯ Looks correct",
+    "──────────────────────────────────────────",
+  ]);
+  expect(p).toMatchObject({ kind: "input", asksSummary: true });
+  if (p.kind === "input") {
+    expect(p.about.refs).toEqual(["Q4", "US9.1"]);
+    expect(p.about.words).toContain("user-stories");
+    expect(p.about.refs).not.toContain("R-08");
+  }
 });
