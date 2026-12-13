@@ -33,7 +33,7 @@ test("an older install is rebuilt in its marketplace folder and updated", async 
   expect(s.state).toBe("updated");
   expect(s.note).toContain("from 0.0.1");
   expect(f.calls.slice(2)).toEqual([
-    `bun ${join(repo, "core/tools/aidlc-plugin-build.ts")} ${join(repo, "plugins/webui-decisions")} claude /home/x/aidlc-plugins/webui-decisions`,
+    `aidlc plugin build claude /home/x/aidlc-plugins/webui-decisions --plugin-root ${join(repo, "plugins/webui-decisions")}`,
     "claude plugin marketplace update webui-decisions",
     "claude plugin update webui-decisions@webui-decisions",
   ]);
@@ -48,9 +48,25 @@ test("a missing plugin is built, its marketplace added and the plugin installed"
 });
 
 test("a failing step is reported, and nothing after it runs", async () => {
-  const f = fake([{ id: "webui-decisions@webui-decisions", version: "0.0.1" }], [{ name: "webui-decisions", path: "/p" }], "aidlc-plugin-build");
+  const f = fake([{ id: "webui-decisions@webui-decisions", version: "0.0.1" }], [{ name: "webui-decisions", path: "/p" }], "plugin build");
   const s = await ensurePlugin({ repo, claude: ["claude"], run: f.run });
   expect(s).toMatchObject({ state: "failed" });
   expect(s.note).toContain("build the plugin");
   expect(f.calls.some((c) => c.includes("plugin update"))).toBe(false);
+});
+
+test("without the aidlc command, the checkout's build tool is used, and its error line is reported", async () => {
+  const calls: string[] = [];
+  const run: Runner = async (cmd) => {
+    const c = cmd.join(" ");
+    calls.push(c);
+    if (c.startsWith("aidlc ")) return { code: 127, out: "ENOENT" };
+    if (c.includes("aidlc-plugin-build.ts")) return { code: 1, out: "Plugin build: FAILED\nERROR tools/data/plugin-targets.json [build-emission]: missing\nWARNING hooks/compose.ts: absent\nErrors: 1; warnings: 1" };
+    if (c.endsWith("plugin list --json")) return { code: 0, out: "[]" };
+    return { code: 0, out: "[]" };
+  };
+  const s = await ensurePlugin({ repo, claude: ["claude"], run });
+  expect(calls.some((c) => c.includes("aidlc-plugin-build.ts"))).toBe(true);
+  expect(s.note).toContain("plugin-targets.json");
+  expect(s.note).not.toContain("WARNING");
 });

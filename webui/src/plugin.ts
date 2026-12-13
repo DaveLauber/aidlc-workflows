@@ -53,11 +53,12 @@ export async function ensurePlugin(opts: { repo: string; claude: string[]; run?:
   if (!existsSync(manifest)) return { state: "off", version: "", note: "This checkout has no webui-decisions plugin." };
   const version = String((JSON.parse(readFileSync(manifest, "utf8")) as { version?: string }).version ?? "");
   const claude = (...args: string[]) => run([...opts.claude, "plugin", ...args], opts.repo);
-  const fail = (step: string, r: RunResult): PluginStatus => ({
-    state: "failed",
-    version,
-    note: `Could not ${step}: ${r.out.trim().split(/\r?\n/).slice(-3).join(" ")}`.slice(0, 400),
-  });
+  const fail = (step: string, r: RunResult): PluginStatus => {
+    const lines = r.out.trim().split(/\r?\n/);
+    // A command's own error lines say more than its last lines, which are often warnings.
+    const errors = lines.filter((l) => /^\s*(error|fix:)/i.test(l) || /\berror\b/i.test(l));
+    return { state: "failed", version, note: `Could not ${step}: ${(errors.length ? errors : lines.slice(-3)).join(" ")}`.slice(0, 600) };
+  };
 
   const listed = await claude("list", "--json");
   if (listed.code !== 0) return fail("read Claude Code's plugins", listed);
@@ -69,7 +70,12 @@ export async function ensurePlugin(opts: { repo: string; claude: string[]; run?:
   const market = ((lastJson(markets.out) as { name?: string; path?: string }[] | null) ?? []).find((m) => m.name === PLUGIN);
   const outDir = market?.path ?? join(homedir(), "aidlc-plugins", PLUGIN);
 
-  const built = await run(["bun", join(opts.repo, "core", "tools", "aidlc-plugin-build.ts"), pluginRoot, "claude", outDir], opts.repo);
+  // The installed `aidlc` CLI carries the build's data files; a plain checkout
+  // has them only after `bun scripts/package.ts`, so the checkout's tool is the fallback.
+  let built = await run(["aidlc", "plugin", "build", "claude", outDir, "--plugin-root", pluginRoot], opts.repo);
+  if (built.code === 127 || (built.code !== 0 && /not found|ENOENT/i.test(built.out))) {
+    built = await run(["bun", join(opts.repo, "core", "tools", "aidlc-plugin-build.ts"), pluginRoot, "claude", outDir], opts.repo);
+  }
   if (built.code !== 0) return fail("build the plugin", built);
 
   const refreshed = market ? await claude("marketplace", "update", PLUGIN) : await claude("marketplace", "add", outDir);
