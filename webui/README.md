@@ -52,6 +52,14 @@ recommendation, and to keep a `<stage>-questions.decisions.json` file next to
 each questions file. The cards and the red conflict lines in the graph come from
 that file. Without it, cards show the questions file's own text.
 
+The server installs and updates that plugin for you. At start it runs
+`claude plugin list --json`; when the plugin is missing or older than this
+checkout's, it builds it from `plugins/webui-decisions` (into the folder of its
+existing marketplace, else `~/aidlc-plugins/webui-decisions`) and runs `claude
+plugin marketplace add|update` and `claude plugin install|update`. The pill in
+the top bar shows the result. The rules apply from the next Claude Code start.
+`--no-plugin-update` turns this off.
+
 ## Safety
 
 - Listens on 127.0.0.1 only and checks the host name, so other machines and
