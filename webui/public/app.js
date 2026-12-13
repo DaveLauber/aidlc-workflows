@@ -149,6 +149,57 @@ function renderAbout() {
   box.append(el("label", { class: "follow" }, cb, " Follow Claude"));
 }
 
+// ---------- questions Claude Code asks only in chat ----------
+let chatKey = "";
+let chatAnswers = {};
+const chatQs = () => (prompt.kind === "input" && prompt.questions?.length ? prompt.questions : []);
+// Rebuilt only when the questions change, so typing in a box is never interrupted.
+function renderChat() {
+  const box = $("chatq");
+  const qs = chatQs();
+  const key = qs.map((q) => `${q.n}|${q.text}`).join("\n");
+  if (key === chatKey) return;
+  chatKey = key;
+  chatAnswers = {};
+  box.replaceChildren();
+  box.hidden = !qs.length;
+  if (!qs.length) return;
+  box.append(el("h3", {}, `Claude Code asks you ${qs.length === 1 ? "a question" : `${qs.length} questions`} in chat`), el("p", { class: "quiet" }, "Pick an answer or write your own, then send them all at once. They are typed into Claude Code as your reply."));
+  for (const q of qs) {
+    const input = el("input", { placeholder: "Your answer" });
+    const chips = [];
+    const set = (text) => {
+      chatAnswers[q.n] = text;
+      input.value = text;
+      for (const c of chips) c.classList.toggle("on", c.textContent === text);
+    };
+    input.addEventListener("input", () => set(input.value));
+    const refId = q.ref ? mentionedIds({ refs: [q.ref.split(" ")[0]], words: prompt.about?.words || [] })[0] : null;
+    const head = el("div", {}, el("strong", {}, `${q.n}. `), refId ? el("button", { type: "button", class: "ref", title: "Show it in the graph", onclick: () => { const n = gnode(refId); if (n?.stage) viewStage = n.stage; selEdge = null; trail = [refId]; renderAll(); } }, q.ref) : q.ref ? el("strong", {}, `${q.ref} `) : null);
+    const row = el("div", { class: "cq" }, head, el("p", { class: "qt" }, q.text));
+    for (const o of q.options) {
+      const c = el("button", { type: "button", class: "ch", onclick: () => set(o) }, o);
+      chips.push(c);
+      row.append(c);
+    }
+    row.append(input);
+    box.append(row);
+  }
+  box.append(el("button", { type: "button", class: "btn accept", style: "margin-top:8px", onclick: sendChatAnswers }, "Send answers"));
+}
+async function sendChatAnswers() {
+  const qs = chatQs();
+  const parts = qs.filter((q) => (chatAnswers[q.n] || "").trim()).map((q) => `${q.n}.${q.ref ? ` ${q.ref}:` : ""} ${chatAnswers[q.n].trim().replace(/[.]$/, "")}.`);
+  if (!parts.length) return toast("Pick or write at least one answer.");
+  if (parts.length < qs.length && !confirm(`You answered ${parts.length} of ${qs.length}. Send these now?`)) return;
+  try {
+    await api("/api/type", { text: parts.join(" ") });
+    toast("Your answers were sent to Claude Code.");
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
 function stageBySlug(slug) {
   return record?.stages.find((s) => s.slug === slug) || null;
 }
@@ -157,6 +208,7 @@ function currentStage() {
 }
 
 function renderAll() {
+  renderChat();
   renderAbout();
   renderBar();
   renderStages();
@@ -635,6 +687,13 @@ function renderBanner() {
     });
     return;
   }
+  if (chatQs().length) {
+    const n = chatQs().length;
+    b.hidden = false;
+    b.append(el("span", { class: "msg" }, el("strong", {}, `Claude Code asks you ${n === 1 ? "a question" : `${n} questions`} in chat. `), "Answer them in the panel on the right."));
+    b.append(el("button", { class: "btn accept", onclick: () => { $("side").scrollTop = 0; $("chatq").querySelector("input")?.focus(); } }, "Answer them"));
+    return;
+  }
   if (prompt.kind === "input" && prompt.asksSummary) {
     b.hidden = false;
     b.append(el("span", { class: "msg" }, el("strong", {}, "Claude Code asks: "), `Does the ${aboutStage || st?.slug || ""} summary look correct?`.replace("the  ", "the ")));
@@ -764,11 +823,13 @@ function connect() {
     } else if (msg.type === "out") term.write(msg.data);
     else if (msg.type === "prompt") {
       prompt = msg.prompt;
+      renderChat();
       renderBanner();
       if (prompt.kind !== "busy") loadRecord();
     } else if (msg.type === "session") {
       session = { ...session, running: msg.running };
       if (!msg.running) prompt = { kind: "none" };
+      renderChat();
       renderBar();
       renderBanner();
     } else if (msg.type === "record") loadRecord();

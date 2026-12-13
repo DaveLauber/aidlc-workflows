@@ -1,6 +1,6 @@
 // Checks which Claude Code prompt is read from a terminal screen.
 import { expect, test } from "bun:test";
-import { detectPrompt } from "../src/prompt.ts";
+import { chatQuestions, detectPrompt } from "../src/prompt.ts";
 
 test("a numbered picker with a marked option is a choice", () => {
   const p = detectPrompt([
@@ -93,4 +93,28 @@ test("a summary confirmation asked in chat, and what the reply talks about", () 
     expect(p.about.words).toContain("user-stories");
     expect(p.about.refs).not.toContain("R-08");
   }
+});
+
+test("numbered questions asked only in chat become question cards with their choices", () => {
+  const qs = chatQuestions(
+    [
+      "  The reviewer also raised two new Majors.",
+      "",
+      "  Please answer these, and I'll make the edits and run the review again:",
+      "",
+      "  1. R-04: what group size should the intent state, 2 to 6 (Q3) or 2 to 10 (Q10), or should the 2-to-6 group be an",
+      "     open question?",
+      '  2. R-05: remove the "Influencers on scope" row, or keep it as an assumption for you to confirm?',
+      '  3. Q1 B: should "board game fans who want an online version of a game they love" be dropped, or recorded as a deferred audience?',
+    ].join("\n"),
+  );
+  expect(qs.map((q) => q.ref)).toEqual(["R-04", "R-05", "Q1 B"]);
+  expect(qs[0]?.text.endsWith("open question?")).toBe(true);
+  expect(qs[0]?.options).toEqual(["2 to 6 (Q3)", "2 to 10 (Q10)", "Should the 2-to-6 group be an open question"]);
+  expect(qs[1]?.options).toEqual(['Remove the "Influencers on scope" row', "Keep it as an assumption for you to confirm"]);
+  expect(qs[2]?.options).toEqual(['Should "board game fans who want an online version of a game they love" be dropped', "Recorded as a deferred audience"]);
+});
+
+test("a numbered list with no question is not a set of questions", () => {
+  expect(chatQuestions("  1. Wrote the stories\n  2. Ran the review")).toEqual([]);
 });

@@ -11,7 +11,7 @@ export interface ChoiceOption {
 
 export type Prompt =
   | { kind: "choice"; question: string; options: ChoiceOption[] }
-  | { kind: "input"; asksDone: boolean; asksSummary: boolean; about: About }
+  | { kind: "input"; asksDone: boolean; asksSummary: boolean; about: About; questions: ChatQuestion[] }
   | { kind: "busy" }
   | { kind: "none" };
 
@@ -51,6 +51,62 @@ export function lastReply(lines: string[]): string {
     }
   }
   return lines.slice(start, end).join("\n");
+}
+
+// A numbered question Claude Code asked only in its chat reply.
+export interface ChatQuestion {
+  n: number;
+  ref: string;
+  text: string;
+  options: string[];
+}
+
+const ITEM = /^(\s*)(\d{1,2})\.\s+(.*)$/;
+
+// Numbered items from 1 in the reply, where at least one is a question. A
+// wrapped item's next lines are indented under it and join it.
+export function chatQuestions(reply: string): ChatQuestion[] {
+  const items: { n: number; text: string; indent: number }[] = [];
+  let open = false;
+  for (const raw of reply.split("\n")) {
+    const m = ITEM.exec(raw);
+    if (m && Number(m[2]) === items.length + 1) {
+      items.push({ n: Number(m[2]), text: (m[3] ?? "").trim(), indent: (m[1] ?? "").length });
+      open = true;
+      continue;
+    }
+    const last = items.at(-1);
+    if (open && last && raw.trim() !== "" && raw.length - raw.trimStart().length > last.indent) last.text += ` ${raw.trim()}`;
+    else if (m && Number(m[2]) === 1) {
+      // A second list starting at 1: keep only the later one.
+      items.length = 0;
+      items.push({ n: 1, text: (m[3] ?? "").trim(), indent: (m[1] ?? "").length });
+    } else open = false;
+  }
+  if (items.length === 0 || !items.some((i) => i.text.includes("?"))) return [];
+  return items.map((i) => {
+    const r = /^\*{0,2}((?:R-\d+|Q\d+(?:\s+[A-Z])?|N?FR\d+|US\d+(?:\.\d+)?))\*{0,2}:\*{0,2}\s*(.*)$/.exec(i.text);
+    const ref = r?.[1] ?? "";
+    const text = (r ? (r[2] ?? "") : i.text).replace(/\*\*/g, "").trim();
+    return { n: i.n, ref, text, options: optionsOf(text) };
+  });
+}
+
+// "A, or B?" and "x, A or B, or C?" read as choices; anything else has none.
+export function optionsOf(question: string): string[] {
+  const q = question.replace(/\?\s*$/, "").trim();
+  const parts = q.split(/,\s+or\s+/).flatMap((p, i) => {
+    if (i > 0) return [p];
+    const sub = p.split(/\s+or\s+/);
+    if (sub.length === 1) return [p];
+    // The stem before the first choice ends at its last comma: "what size should it state, 2 to 6".
+    const head = sub[0] ?? "";
+    const cut = head.lastIndexOf(", ");
+    return [cut >= 0 ? head.slice(cut + 2) : head, ...sub.slice(1)];
+  });
+  const clean = parts.map((p) => p.trim()).filter((p) => p.length > 0);
+  if (clean.length < 2 || clean.length > 4 || clean.some((p) => p.length > 120)) return [];
+  return clean.map((p) => p.charAt(0).toUpperCase() + p.slice(1));
 }
 
 export function aboutOf(text: string): About {
@@ -103,9 +159,11 @@ export function detectPrompt(screen: string[]): Prompt {
   if (boxed || last.some((l) => INPUT_HINT.test(l))) {
     const above = tail.slice(-30).join("\n");
     const reply = lastReply(lines);
+    const questions = chatQuestions(reply);
     return {
       kind: "input",
-      asksDone: ASKS_DONE.test(above),
+      asksDone: questions.length === 0 && ASKS_DONE.test(above),
+      questions,
       // AI-DLC takes the summary confirmation only as the person's own reply in chat.
       asksSummary: SUMMARY_ASK.test(reply) && SUMMARY_CHANGE.test(reply),
       about: aboutOf(reply),

@@ -93,7 +93,7 @@ button.fix .eff { font-size:12px; color:var(--quiet); margin-top:3px; }
 #log li { padding:8px 14px; border-bottom:1px solid #eee; }
 #log time { color:var(--quiet); font-size:12px; margin-right:8px; }
 #log .stage { font-size:12px; color:var(--blue); margin-right:6px; }
-#card { overflow:auto; background:var(--panel); border-left:1px solid var(--line); padding:14px 16px; }
+#side { overflow:auto; background:var(--panel); border-left:1px solid var(--line); padding:14px 16px; }
 #card h2 { font-size:16px; margin:0 0 6px; }
 #card .tag { font-size:11px; color:var(--quiet); text-transform:uppercase; }
 #card .ctx { white-space:pre-wrap; color:#444; }
@@ -143,3 +143,12 @@ dialog h3 { margin:0 0 4px; }
 .tag .Critical { color:#a3170f; font-weight:700; }
 .box.draft { background:#eef4ff; border:1px solid #c5d6f5; font-size:13px; }
 h2.crit { color:#a3170f; border-left:6px solid #a3170f; padding-left:8px; }
+#chatq { border:2px solid var(--amber, #d68a00); background:#fffaf0; border-radius:10px; padding:10px 12px; margin:0 0 14px; }
+#chatq[hidden] { display:none; }
+#chatq h3 { margin:0 0 4px; font-size:15px; }
+#chatq .cq { border-top:1px solid #eadfb0; padding:8px 0; }
+#chatq .cq .qt { margin:2px 0 6px; }
+#chatq .cq .ref { border:1px solid var(--line); background:#fff; border-radius:99px; padding:0 8px; font-size:12px; cursor:pointer; margin-right:6px; }
+#chatq .cq .ch { display:block; width:100%; text-align:left; border:1px solid var(--line); background:#fff; border-radius:8px; padding:6px 9px; margin:4px 0; cursor:pointer; }
+#chatq .cq .ch.on { border-color:var(--green); background:#f1f9f4; font-weight:600; }
+#chatq .cq input { width:100%; box-sizing:border-box; padding:6px 8px; margin-top:4px; }
