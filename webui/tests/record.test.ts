@@ -1,5 +1,7 @@
 // Checks the read-only view of a record built from the files AI-DLC writes.
 import { expect, test } from "bun:test";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseAudit, readRecord } from "../src/record.ts";
 
@@ -58,4 +60,22 @@ test("a project with no record gives an empty view", () => {
   const v = readRecord(join(import.meta.dir, "fixtures"));
   expect(v.intent).toBeNull();
   expect(v.stages).toEqual([]);
+});
+
+test("a stage review whose verdict is not recorded yet wins over an older recorded copy", () => {
+  const root = mkdtempSync(join(tmpdir(), "webui-draft-"));
+  cpSync(join(import.meta.dir, "fixtures", "sample"), root, { recursive: true });
+  const intent = join(root, "aidlc/spaces/default/intents/260101-todo-app");
+  const dir = join(intent, ".aidlc-engine/reviews/user-stories/stage/abc123");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "1.deadbeef.review.md"),
+    "## Review\n\n| ID | Severity | Location | Finding | Required action | Status |\n|---|---|---|---|---|---|\n| R-01 | Critical | stories.md | US2.1 is wrong. | Fix US2.1. | New |\n",
+  );
+  const future = new Date(Date.now() + 60_000);
+  utimesSync(join(dir, "1.deadbeef.review.md"), future, future);
+  const f = readRecord(root).findings.filter((x) => x.stage === "user-stories");
+  expect(f).toHaveLength(1);
+  expect(f[0]).toMatchObject({ id: "R-01", severity: "Critical", draft: true });
+  rmSync(root, { recursive: true, force: true });
 });

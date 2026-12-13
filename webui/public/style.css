@@ -43,8 +43,16 @@ main { flex:1; display:grid; grid-template-columns:210px 1fr 380px; min-height:0
 #graph .node.q rect { fill:#f1f9f4; }
 #graph .node.q.open rect { fill:#fff7ec; stroke:var(--amber); stroke-width:2; }
 #graph .node.s rect { fill:#f6f2fd; }
-#graph .node.f.Critical rect, #graph .node.f.Major rect { fill:#fdf0ee; stroke:var(--red); }
+#graph .node.f.Minor rect { fill:#fffaf0; stroke:#e0b45a; }
+#graph .node.f.Major rect { fill:#fdf0ee; stroke:var(--red); stroke-width:2; }
+#graph .node.f.Critical rect { fill:#fbdcd7; stroke:#a3170f; stroke-width:4.5; }
+#graph .node.f .sevbar { stroke:none; }
+#graph .node.f.Minor .sevbar { fill:#e0b45a; }
+#graph .node.f.Major .sevbar { fill:var(--red); }
+#graph .node.f.Critical .sevbar { fill:#a3170f; }
+#graph .node.f.Critical .lbl { fill:#a3170f; font-weight:700; }
 #graph .node.focus rect { stroke:var(--blue); stroke-width:2.5; fill:#eef4ff; }
+#graph .node.f.Critical.focus rect { stroke:#a3170f; stroke-width:4.5; fill:#fbdcd7; }
 #graph .node.faint { opacity:.55; }
 #graph .node.hl rect { stroke:#f0a500; stroke-width:3; }
 #graph .edge { fill:none; stroke:#c4c4bc; stroke-width:1.5; pointer-events:none; }
@@ -130,3 +138,8 @@ dialog h3 { margin:0 0 4px; }
 #about .chip.q { background:#f1f9f4; }
 #about .chip.on { outline:2px solid var(--blue, #2f6fde); }
 #about .follow { margin-left:auto; display:flex; align-items:center; gap:4px; color:#555; }
+#about .chip.Critical { border:2.5px solid #a3170f; color:#a3170f; font-weight:700; background:#fbdcd7; }
+#about .chip.Minor { border-color:#e0b45a; background:#fffaf0; }
+.tag .Critical { color:#a3170f; font-weight:700; }
+.box.draft { background:#eef4ff; border:1px solid #c5d6f5; font-size:13px; }
+h2.crit { color:#a3170f; border-left:6px solid #a3170f; padding-left:8px; }

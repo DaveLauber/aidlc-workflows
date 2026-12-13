@@ -138,7 +138,7 @@ function renderAbout() {
   box.append(el("span", { class: "quiet" }, aboutIds.length ? "Claude Code is talking about:" : "Claude Code's last reply names no answer, requirement, story or finding."));
   for (const id of aboutIds) {
     const n = gnode(id);
-    box.append(el("button", { type: "button", class: `chip ${n.kind}${trail.at(-1) === id ? " on" : ""}`, title: n.title, onclick: () => { if (n.stage) viewStage = n.stage; selEdge = null; trail = [id]; renderAll(); } }, n.kind === "q" ? `${n.stage} ${n.label.split(" ")[1]}` : n.label.split(" ")[0]));
+    box.append(el("button", { type: "button", class: `chip ${n.kind}${n.kind === "f" ? ` ${n.state}` : ""}${trail.at(-1) === id ? " on" : ""}`, title: n.title, onclick: () => { if (n.stage) viewStage = n.stage; selEdge = null; trail = [id]; renderAll(); } }, n.kind === "q" ? `${n.stage} ${n.label.split(" ")[1]}` : n.kind === "f" ? n.label : n.label.split(" ")[0]));
   }
   const cb = el("input", { type: "checkbox" });
   cb.checked = follow;
@@ -362,9 +362,11 @@ function renderGraph() {
     const g = sv("g", { class: `node ${n.kind} ${n.state}${id === v.focus ? " focus" : ""}${v.faint.has(id) ? " faint" : ""}`, transform: `translate(${p.x},${p.y})`, tabindex: "0" });
     g.dataset.id = id;
     g.append(sv("rect", { width: W, height: H, rx: 8 }));
-    const a = sv("text", { x: 10, y: 18, class: "lbl" });
+    // Review findings carry their severity as a coloured bar on the left: thicker and darker the worse it is.
+    if (n.kind === "f") g.append(sv("rect", { class: "sevbar", x: 0, y: 0, width: { Critical: 10, Major: 6, Minor: 4 }[n.state] || 4, height: H, rx: 3 }));
+    const a = sv("text", { x: n.kind === "f" ? 16 : 10, y: 18, class: "lbl" });
     a.textContent = clip(n.kind === "f" && n.stage !== (gnode(v.focus)?.stage || viewStage) ? `${n.label} · ${n.stage.split("-")[0]}` : n.label, 29);
-    const b = sv("text", { x: 10, y: 34 });
+    const b = sv("text", { x: n.kind === "f" ? 16 : 10, y: 34 });
     b.textContent = clip(n.title || n.text, 29);
     g.append(a, b);
     const tip = sv("title");
@@ -535,8 +537,10 @@ function renderCard() {
     questionCard(card, stage, qId);
   } else {
     card.append(el("div", { class: "tag" }, `${KIND_NAME[n.kind]} · ${n.stage}${n.kind === "f" ? ` · ${record.findings.find((f) => `f:${f.stage}:${f.id}` === n.id)?.status || ""}` : ""}`));
-    card.append(el("h2", {}, n.label, n.kind === "f" ? "" : ""));
+    card.append(el("h2", n.kind === "f" && n.state === "Critical" ? { class: "crit" } : {}, n.label));
     if (n.kind === "f") {
+      const fd = record.findings.find((x) => `f:${x.stage}:${x.id}` === n.id);
+      if (fd?.draft) card.append(el("div", { class: "box draft" }, "From the review that is running now. AI-DLC has not recorded its verdict yet, so these findings can still change."));
       card.append(el("p", {}, n.title), el("div", { class: "box why" }, el("strong", {}, "Required action: "), n.text));
     } else {
       card.append(el("p", { class: "lead" }, n.title));

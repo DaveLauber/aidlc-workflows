@@ -53,6 +53,8 @@ export interface Finding {
   review: string;
   refs: string[];
   open: boolean;
+  // From a review whose verdict AI-DLC has not recorded yet.
+  draft?: boolean;
   resolutions: Resolution[];
   recheck: string;
 }
@@ -181,6 +183,14 @@ function readAudit(intentPath: string): AuditEvent[] {
   }
   // Stable sort keeps a shard's own order for events in the same second.
   return all.map((e, i) => ({ e, i })).sort((a, b) => a.e.time.localeCompare(b.e.time) || a.i - b.i).map((x) => x.e);
+}
+
+function mtime(path: string): number {
+  try {
+    return statSync(path).mtimeMs;
+  } catch {
+    return 0;
+  }
 }
 
 function walk(root: string, match: (name: string) => boolean, out: string[] = []): string[] {
@@ -356,15 +366,23 @@ export function readRecord(project: string, pick?: { space: string; dir: string 
   }
 
   // Only the newest review per stage counts: older rounds were superseded.
-  const latest = new Map<string, string>();
-  for (const f of walk(intent.path, (n) => /^review-\d+\.md$/.test(n))) {
-    const stage = basename(dirname(dirname(f)));
+  // The newest review per stage: a recorded copy (reviews/review-NN.md), or a
+  // stage review the reviewer has written whose verdict is not recorded yet,
+  // which AI-DLC keeps under .aidlc-engine/reviews/<stage>/stage/ until then.
+  const latest = new Map<string, { file: string; at: number; draft: boolean }>();
+  const offer = (stage: string, file: string, draft: boolean) => {
+    const at = mtime(file);
     const prev = latest.get(stage);
-    const num = (p: string) => Number(/(\d+)/.exec(basename(p))?.[1] ?? 0);
-    if (!prev || num(f) > num(prev)) latest.set(stage, f);
+    if (!prev || at > prev.at) latest.set(stage, { file, at, draft });
+  };
+  for (const f of walk(intent.path, (n) => /^review-\d+\.md$/.test(n))) offer(basename(dirname(dirname(f))), f, false);
+  const engineReviews = join(intent.path, ".aidlc-engine", "reviews");
+  for (const f of walk(engineReviews, (n) => n.endsWith(".review.md"))) {
+    const [stage, level] = relative(engineReviews, f).split(sep);
+    if (stage && level === "stage") offer(stage, f, true);
   }
-  for (const [stage, f] of latest) {
-    view.findings.push(...parseFindings(safeRead(f) ?? "", stage, relative(project, f)));
+  for (const [stage, r] of latest) {
+    view.findings.push(...parseFindings(safeRead(r.file) ?? "", stage, relative(project, r.file)).map((f) => ({ ...f, draft: r.draft })));
   }
   view.graph = buildGraph({
     project,
