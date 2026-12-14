@@ -105,3 +105,26 @@ test("a question that names a requirement or story is linked to it", () => {
   expect(has("s:US1.1")).toBe(true);
   rmSync(project, { recursive: true, force: true });
 });
+
+test("a Unit's stories and what its stages traced become unit items with their links", () => {
+  const project = mkdtempSync(join(tmpdir(), "webui-unitgraph-"));
+  cpSync(join(import.meta.dir, "fixtures", "sample"), project, { recursive: true });
+  const intent = join(project, "aidlc/spaces/default/intents/260101-todo-app");
+  const statePath = join(intent, "aidlc-state.md");
+  writeFileSync(statePath, readFileSync(statePath, "utf-8").replace("2.4 (user-stories)", "2.4 (user-stories), 2.7 (units-generation), 3.1 (functional-design)").replace("**In Progress**: requirements-analysis", "**In Progress**: functional-design"));
+  writeFileSync(join(intent, "runtime-graph.json"), JSON.stringify({ bolt_dag: { units: [{ name: "u1-list" }] } }));
+  mkdirSync(join(intent, "inception/units-generation"), { recursive: true });
+  writeFileSync(join(intent, "inception/units-generation/unit-of-work-story-map.md"), "| Story | Unit | Directory |\n|---|---|---|\n| US1.1 | U1 | u1-list |\n");
+  const fd = join(intent, "construction/u1-list/functional-design");
+  mkdirSync(fd, { recursive: true });
+  writeFileSync(join(fd, "rules.md"), "# Rules\n");
+  writeFileSync(join(fd, "functional-design-questions.md"), "## Q1. Sort?\n\nA. Yes\n\n[Answer]: A\n");
+  writeFileSync(join(fd, "traceability.json"), JSON.stringify({ coverage: [{ id: "FR3", status: "OK", target: "rules.md BR1" }, { id: "US1.1", status: "Deferred", target: "later" }] }));
+  const gr = readRecord(project).graph;
+  const has = (kind: string, a: string, b: string) => gr.edges.some((e) => e.kind === kind && e.a === a && e.b === b);
+  expect(has("covers", "s:US1.1", "d:units-generation:u1-list")).toBe(true);
+  expect(has("covers", "r:FR3", "d:functional-design:u1-list")).toBe(true);
+  expect(has("source", "q:functional-design:Q1", "d:functional-design:u1-list")).toBe(true);
+  expect(gr.nodes.find((n) => n.id === "d:functional-design:u1-list")).toMatchObject({ title: "rules.md", text: "2 items traced, 1 deferred", state: "deferred" });
+  rmSync(project, { recursive: true, force: true });
+});

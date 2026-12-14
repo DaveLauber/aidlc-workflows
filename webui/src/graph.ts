@@ -4,7 +4,8 @@
 import { readFileSync } from "node:fs";
 import { relative } from "node:path";
 
-export type NodeKind = "q" | "r" | "s" | "f";
+// d: what a Unit's stage built (its traceability), or a Unit and its stories.
+export type NodeKind = "q" | "r" | "s" | "d" | "f";
 
 export interface GraphNode {
   id: string;
@@ -55,6 +56,9 @@ export interface GraphInput {
   storyTraceFiles: string[];
   findings: { id: string; severity: string; finding: string; action: string; status: string; stage: string; review: string; location: string; resolutions?: Resolution[] }[];
   sidecars: { file: string; data: unknown }[];
+  // The Units' story map (units-generation), and each shown Unit stage's traceability.
+  unitStories?: { unit: string; story: string; file: string }[];
+  unitTraces?: { unit: string; stage: string; file: string; docs: string[]; coverage: { id: string; status: string; target: string }[] }[];
 }
 
 const qid = (stage: string, q: string) => `q:${stage}:${q}`;
@@ -247,6 +251,45 @@ export function buildGraph(input: GraphInput): Graph {
         if (!target) continue;
         link({ a: qid(st.slug, q.id), b: target, kind: "names", why: `${st.slug} ${q.id} is about ${ref}.`, src: st.questionsFile ?? "" });
       }
+    }
+  }
+
+  // Units: which stories each one builds, and what each Unit stage built from
+  // which requirement or story.
+  const target = (ref: string) => {
+    if (/^N?FR\d+$/.test(ref)) return rid(ref);
+    const st = storyIds.includes(ref) ? ref : storyIds.find((x) => x.startsWith(`${ref}.`));
+    return st ? sid(st) : null;
+  };
+  for (const us of input.unitStories ?? []) {
+    const id = `d:units-generation:${us.unit}`;
+    add({ id, kind: "d", stage: "units-generation", label: us.unit, title: "Unit of work", text: "", state: "" });
+    const node = nodes.get(id);
+    if (node) node.text = node.text ? `${node.text}, ${us.story}` : `Builds ${us.story}`;
+    const t = target(us.story);
+    if (t) link({ a: t, b: id, kind: "covers", why: `${us.unit} builds ${us.story}.`, src: us.file });
+  }
+  for (const ut of input.unitTraces ?? []) {
+    const id = `d:${ut.stage}:${ut.unit}`;
+    const deferred = ut.coverage.filter((c) => /defer/i.test(c.status)).length;
+    add({
+      id,
+      kind: "d",
+      stage: ut.stage,
+      label: `${ut.unit}`,
+      title: ut.docs.join(", ") || ut.stage,
+      text: `${ut.coverage.length} items traced${deferred ? `, ${deferred} deferred` : ""}`,
+      state: deferred ? "deferred" : "",
+    });
+    for (const c of ut.coverage) {
+      const t = target(c.id);
+      if (!t) continue;
+      link({ a: t, b: id, kind: "covers", why: `${ut.unit} ${ut.stage}: ${c.id} is ${c.status}${c.target ? `, ${c.target}` : ""}.`, src: ut.file });
+    }
+    const st = input.stages.find((x) => x.slug === ut.stage);
+    for (const q of st?.questions ?? []) {
+      if (!q.answered || q.id === "Summary") continue;
+      link({ a: qid(ut.stage, q.id), b: id, kind: "source", why: `${ut.unit} ${ut.stage} rests on your answer to ${q.id} (${q.answer}).`, src: st?.questionsFile ?? "" });
     }
   }
 

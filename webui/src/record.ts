@@ -398,7 +398,9 @@ export function readRecord(project: string, pick?: { space: string; dir: string 
   const conStages = planned.filter((p) => p.phase === "construction").map((p) => p.slug);
   const unitStates = new Map(units.map((u) => [u, conStages.map((sl) => unitStageState(join(intent.path, "construction", u, sl)))]));
   const activeUnit =
-    units.find((u) => unitStates.get(u)?.includes("started")) ?? units.find((u) => unitStates.get(u)?.some((x) => x !== "done")) ?? null;
+    conStages.length === 0
+      ? null
+      : units.find((u) => unitStates.get(u)?.includes("started")) ?? units.find((u) => unitStates.get(u)?.some((x) => x !== "done")) ?? units.at(-1) ?? null;
   let activeStage: string | null = null;
   if (activeUnit && conStages.includes(inProgress)) {
     const st = unitStates.get(activeUnit) ?? [];
@@ -514,7 +516,37 @@ export function readRecord(project: string, pick?: { space: string; dir: string 
     }
     if (answers.length) f.resolutions = findingResolutions(f, answers);
   }
+  // The Units' story map, and what each stage of the shown Unit traced.
+  const unitStories: { unit: string; story: string; file: string }[] = [];
+  for (const f of walk(intent.path, (n) => n === "unit-of-work-story-map.md")) {
+    for (const line of (safeRead(f) ?? "").split(/\r?\n/)) {
+      const c = line.split("|").map((x) => x.trim());
+      const story = c[1] ?? "";
+      const unit = units.find((u) => c.slice(2).includes(u)) ?? null;
+      if (/^US\d+(?:\.\d+)?$/.test(story) && unit) unitStories.push({ unit, story, file: relative(project, f) });
+    }
+  }
+  const unitTraces: { unit: string; stage: string; file: string; docs: string[]; coverage: { id: string; status: string; target: string }[] }[] = [];
+  if (shownUnit) {
+    for (const stage of conStages) {
+      const dir = join(intent.path, "construction", shownUnit, stage);
+      const f = join(dir, "traceability.json");
+      const raw = safeRead(f);
+      if (!raw) continue;
+      try {
+        const t = JSON.parse(raw) as { coverage?: { id?: unknown; status?: unknown; target?: unknown }[] };
+        const coverage = (t.coverage ?? []).flatMap((c) => (typeof c.id === "string" ? [{ id: c.id, status: String(c.status ?? ""), target: String(c.target ?? "") }] : []));
+        const docs = readdirSync(dir).filter((n) => n.endsWith(".md") && !NOT_OUTPUT.test(n));
+        unitTraces.push({ unit: shownUnit, stage, file: relative(project, f), docs, coverage });
+      } catch {
+        /* half-written; read again on the next change */
+      }
+    }
+  }
+
   view.graph = buildGraph({
+    unitStories,
+    unitTraces,
     project,
     stages: view.stages,
     requirementSources,

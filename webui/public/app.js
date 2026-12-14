@@ -355,9 +355,9 @@ function renderStages() {
 // next ring out (faded). The trail above the graph walks back.
 let trail = []; // focused node ids, oldest first
 let selEdge = null; // index into record.graph.edges
-const COL = { q: 0, r: 1, s: 2, f: 3 };
-const HEADS = ["ANSWERS", "REQUIREMENTS", "STORIES", "REVIEW FINDINGS"];
-const KIND_NAME = { q: "question", r: "requirement", s: "story", f: "review finding" };
+const COL = { q: 0, r: 1, s: 2, d: 3, f: 4 };
+const HEADS = ["ANSWERS", "REQUIREMENTS", "STORIES", "UNITS", "REVIEW FINDINGS"];
+const KIND_NAME = { q: "question", r: "requirement", s: "story", d: "unit", f: "review finding" };
 
 function gnode(id) {
   return record?.graph.nodes.find((n) => n.id === id) || null;
@@ -439,9 +439,9 @@ function renderGraph() {
   const W = 184;
   const H = 44;
   const GAP = 16;
-  const X = [10, 226, 442, 658];
+  const X = [10, 226, 442, 658, 874];
   const top = 34;
-  const cnt = [0, 0, 0, 0];
+  const cnt = [0, 0, 0, 0, 0];
   const pos = new Map();
   for (const n of shown) {
     const c = COL[n.kind];
@@ -452,7 +452,7 @@ function renderGraph() {
     t.textContent = h;
     svg.append(t);
   });
-  svg.setAttribute("width", X[3] + W + 20);
+  svg.setAttribute("width", X[4] + W + 20);
   svg.setAttribute("height", top + Math.max(...cnt, 1) * (H + GAP) + 10);
 
   record.graph.edges.forEach((e, i) => {
