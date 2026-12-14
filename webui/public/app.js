@@ -375,6 +375,13 @@ function renderTrail() {
   });
 }
 
+// Opens a question's card on its own, for answering it.
+function showQuestion(slug, id) {
+  viewStage = slug;
+  selEdge = null;
+  trail = [`q:${slug}:${id}`];
+  renderAll();
+}
 function focusOn(id) {
   selEdge = null;
   if (id === null) trail = [];
@@ -725,8 +732,9 @@ async function answer(st, q, key, other) {
     setMyPicks([...myPicks().filter((x) => !x.startsWith(`${st.slug} ${q.id}:`)), said]);
     renderBanner();
     await loadRecord();
-    const next = stageBySlug(st.slug)?.questions.find((x) => !x.answered);
-    if (next) focusOn(`q:${st.slug}:${next.id}`);
+    const next = stageBySlug(st.slug)?.questions.find((x) => !x.answered && x.id !== "Summary");
+    if (next) showQuestion(st.slug, next.id);
+    else renderBanner();
   } catch (e) {
     toast(e.message);
     await loadRecord();
@@ -755,8 +763,11 @@ function renderBanner() {
   const mine = prompt.kind === "input" ? myPicks() : [];
   if (mine.length) {
     b.hidden = false;
-    b.append(el("span", { class: "msg" }, el("strong", {}, "You picked: "), mine.join("; "), ". Claude Code takes them once you send them."));
-    b.append(el("button", { class: "btn done pulse", onclick: sendDone }, "Done: send my answers"));
+    // Questions still open in the file come first, so every one can be answered before sending.
+    const open = (st?.questions || []).filter((q) => !q.answered && q.id !== "Summary");
+    b.append(el("span", { class: "msg" }, el("strong", {}, "You picked: "), mine.join("; "), ".", open.length ? ` ${open.length} more question${open.length === 1 ? "" : "s"} in ${st.slug} still open.` : " Claude Code takes them once you send them."));
+    if (open.length) b.append(el("button", { class: "btn accept pulse", onclick: () => showQuestion(st.slug, open[0].id) }, `Next question (${open[0].id})`));
+    b.append(el("button", { class: `btn done${open.length ? "" : " pulse"}`, onclick: sendDone }, open.length ? "Done: send what I picked so far" : "Done: send my answers"));
     return;
   }
   const one = chatQs().length === 1 && chatQs()[0].n === 0 ? chatQs()[0] : null;
@@ -796,7 +807,7 @@ function renderBanner() {
     const openRequired = required.filter((q) => !q.answered);
     b.hidden = false;
     b.append(el("span", { class: "msg" }, openRequired.length ? `${openRequired.length} of ${required.length} questions in ${st.slug} still open.` : `All ${required.length} questions in ${st.slug} are answered.`, prompt.asksDone ? " Claude Code is waiting for done." : ""));
-    if (open.length) b.append(el("button", { class: "btn", onclick: () => { viewStage = st.slug; trail = [`q:${st.slug}:${open[0].id}`]; renderAll(); } }, "Show next open question"));
+    if (open.length) b.append(el("button", { class: "btn", onclick: () => showQuestion(st.slug, open[0].id) }, "Show next open question"));
     b.append(el("button", { class: `btn done${prompt.asksDone && !openRequired.length ? " pulse" : ""}`, onclick: sendDone }, "Done"));
   }
 }
