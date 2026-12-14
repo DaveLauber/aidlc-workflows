@@ -48,7 +48,7 @@ export interface Graph {
 
 export interface GraphInput {
   project: string;
-  stages: { slug: string; questionsFile: string | null; questions: { id: string; title: string; answer: string; answered: boolean; chosen: string | null; detail: unknown }[] }[];
+  stages: { slug: string; questionsFile: string | null; questions: { id: string; title: string; answer: string; answered: boolean; chosen: string | null; detail: unknown; context?: string; options?: { text: string }[] }[] }[];
   requirementSources: { id: string; stage: string; sources: string[]; file: string }[];
   requirementFiles: string[];
   storyFiles: string[];
@@ -231,6 +231,22 @@ export function buildGraph(input: GraphInput): Graph {
       }
     } catch {
       /* half-written; read again on the next change */
+    }
+  }
+
+  // A question that names a requirement or story is about it: a later stage's
+  // question ("FR5 sets the rule") is linked to what it builds on.
+  for (const st of input.stages) {
+    for (const q of st.questions) {
+      const text = [q.title, q.context ?? "", ...(q.options ?? []).map((o) => o.text)].join(" ");
+      for (const ref of new Set(text.match(/\b(?:N?FR\d+|US\d+(?:\.\d+)?)\b/g) ?? [])) {
+        const target = /^N?FR/.test(ref) ? rid(ref) : (() => {
+          const s = storyIds.includes(ref) ? ref : storyIds.find((x) => x.startsWith(`${ref}.`));
+          return s ? sid(s) : null;
+        })();
+        if (!target) continue;
+        link({ a: qid(st.slug, q.id), b: target, kind: "names", why: `${st.slug} ${q.id} is about ${ref}.`, src: st.questionsFile ?? "" });
+      }
     }
   }
 

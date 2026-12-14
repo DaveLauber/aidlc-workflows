@@ -93,3 +93,15 @@ test("a finding that names one of my answers offers changing that answer first",
   expect(f?.resolutions[1]?.effects).toContain("the next review can find this again");
   rmSync(root, { recursive: true, force: true });
 });
+
+test("a question that names a requirement or story is linked to it", () => {
+  const project = mkdtempSync(join(tmpdir(), "webui-qnames-"));
+  cpSync(join(import.meta.dir, "fixtures", "sample"), project, { recursive: true });
+  const file = join(project, "aidlc/spaces/default/intents/260101-todo-app/inception/requirements-analysis/requirements-analysis-questions.md");
+  writeFileSync(file, `${readFileSync(file, "utf-8")}\n## Q9. How fast is a delete shown?\n\nA. At once, as FR3 says\nB. On the next refresh of US1\n\n[Answer]:\n`);
+  const graph = readRecord(project).graph;
+  const has = (b: string) => graph.edges.some((e) => e.kind === "names" && e.a === "q:requirements-analysis:Q9" && e.b === b);
+  expect(has("r:FR3")).toBe(true);
+  expect(has("s:US1.1")).toBe(true);
+  rmSync(project, { recursive: true, force: true });
+});
