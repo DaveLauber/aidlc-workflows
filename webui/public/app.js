@@ -24,6 +24,7 @@ let record = null;
 let prompt = { kind: "none" };
 let session = { running: false };
 let picked = null; // {space, dir}
+let viewUnit = null; // a Construction Unit the person picked; null shows the Unit in work
 let viewStage = null; // stage slug shown in the graph
 
 async function api(path, body) {
@@ -47,7 +48,13 @@ function toast(text) {
 
 // ---------- record ----------
 async function loadRecord() {
-  const q = picked ? `?space=${encodeURIComponent(picked.space)}&dir=${encodeURIComponent(picked.dir)}` : "";
+  const params = new URLSearchParams();
+  if (picked) {
+    params.set("space", picked.space);
+    params.set("dir", picked.dir);
+  }
+  if (viewUnit) params.set("unit", viewUnit);
+  const q = params.size ? `?${params}` : "";
   try {
     record = await api(`/api/record${q}`);
   } catch (e) {
@@ -313,7 +320,7 @@ function renderStages() {
     nav.append(
       el(
         "button",
-        { class: s.status, "aria-current": s.slug === viewStage ? "true" : "false", title: `${s.number} ${s.slug} (${s.status})`, onclick: () => { viewStage = s.slug; trail = []; selEdge = null; renderAll(); } },
+        { class: s.status, "aria-current": s.slug === viewStage ? "true" : "false", title: `${s.number} ${s.slug} (${s.status})`, onclick: () => { viewStage = s.slug; trail = []; selEdge = null; if (viewUnit) { viewUnit = null; loadRecord(); } else renderAll(); } },
         el("span", { class: "dot" }),
         el("span", {}, s.slug),
         count,
@@ -322,7 +329,22 @@ function renderStages() {
     // Construction runs each stage once per Unit.
     if (s.units?.length && (s.status === "current" || s.units.some((u) => u.state !== "todo"))) {
       const words = { done: "documents written", started: "in work", todo: "not started" };
-      nav.append(el("div", { class: "units" }, ...s.units.map((u) => el("div", { class: `unit ${u.state}`, title: `${u.name}: ${words[u.state]}` }, el("span", { class: "dot" }), u.name))));
+      const pick = (u) => () => { viewStage = s.slug; viewUnit = u.name; trail = []; selEdge = null; loadRecord(); };
+      nav.append(
+        el(
+          "div",
+          { class: "units" },
+          ...s.units.map((u) =>
+            el(
+              "button",
+              { type: "button", class: `unit ${u.state}`, "aria-current": s.slug === viewStage && u.name === record.shownUnit ? "true" : "false", title: `${u.name}: ${words[u.state]}. Click to see its questions and links.`, onclick: pick(u) },
+              el("span", { class: "dot" }),
+              u.name,
+              u.name === record.activeUnit && s.slug === record.current ? el("span", { class: "count open" }, "in work") : null,
+            ),
+          ),
+        ),
+      );
     }
   }
 }
@@ -729,7 +751,7 @@ function questionCard(card, stageSlug, qId) {
 
 async function answer(st, q, key, other) {
   try {
-    const res = await api("/api/answer", { ...(record.intent ? { space: record.intent.space, dir: record.intent.dir } : {}), file: st.questionsFile, question: q.id, key, other, expected: q.answer });
+    const res = await api("/api/answer", { ...(record.intent ? { space: record.intent.space, dir: record.intent.dir } : {}), ...(record.shownUnit ? { unit: record.shownUnit } : {}), file: st.questionsFile, question: q.id, key, other, expected: q.answer });
     toast(`${q.id}: wrote "${res.written}" into the questions file. Click Done to tell Claude Code.`);
     // Claude Code takes an answer only with the person's word for it in chat, so Done says it.
     const label = q.options.find((o) => o.key === key)?.text;
@@ -805,6 +827,12 @@ function renderBanner() {
     const ids = waiting.map((w) => w.f.id).join(", ");
     b.append(el("span", { class: "msg" }, el("strong", {}, `Fix sent for ${ids}. `), waiting.length > 1 ? "They stay open until the reviewer re-checks them." : "It stays open until the reviewer re-checks it."));
     for (const w of waiting) b.append(el("button", { class: "btn accept", onclick: () => openResolve({ message: w.f.recheck }, [], w.f, "recheck") }, `Re-check ${w.f.id}`));
+  }
+  if (record?.activeUnit && record.shownUnit !== record.activeUnit) {
+    b.hidden = false;
+    b.append(el("span", { class: "msg" }, `You are looking at ${record.shownUnit}. Claude Code works on ${record.activeUnit}.`));
+    b.append(el("button", { class: "btn", onclick: () => { viewUnit = null; viewStage = record.current; trail = []; loadRecord(); } }, `Back to ${record.activeUnit}`));
+    return;
   }
   if (prompt.kind === "input" && st && st.questions.length) {
     const open = st.questions.filter((q) => !q.answered);

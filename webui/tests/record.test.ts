@@ -1,6 +1,6 @@
 // Checks the read-only view of a record built from the files AI-DLC writes.
 import { expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseAudit, readRecord } from "../src/record.ts";
@@ -154,5 +154,41 @@ test("Construction Units come from the plan: an earlier plan's Unit folders are 
   const st = readRecord(project).stages.find((s) => s.slug === "requirements-analysis");
   expect(st?.unit).toBe("u1-skeleton");
   expect(st?.questions.map((q) => q.title)).toEqual(["Current?"]);
+  rmSync(project, { recursive: true, force: true });
+});
+
+test("Unit by Unit: the Unit in work and its stage come from the Unit folders, and any Unit can be shown", () => {
+  const project = mkdtempSync(join(tmpdir(), "webui-unitwork-"));
+  cpSync(PROJECT, project, { recursive: true });
+  const intent = join(project, "aidlc/spaces/default/intents/260101-todo-app");
+  const statePath = join(intent, "aidlc-state.md");
+  writeFileSync(
+    statePath,
+    readFileSync(statePath, "utf-8")
+      .replace("2.4 (user-stories)", "2.4 (user-stories), 3.1 (functional-design), 3.2 (nfr-requirements), 3.5 (code-generation)")
+      .replace("**In Progress**: requirements-analysis", "**In Progress**: functional-design"),
+  );
+  writeFileSync(join(intent, "runtime-graph.json"), JSON.stringify({ bolt_dag: { units: [{ name: "u1" }, { name: "u2" }] } }));
+  const put = (unit: string, stage: string, files: Record<string, string>) => {
+    const dir = join(intent, "construction", unit, stage);
+    mkdirSync(dir, { recursive: true });
+    for (const [n, t] of Object.entries(files)) writeFileSync(join(dir, n), t);
+  };
+  put("u1", "functional-design", { "rules.md": "# R\n", "functional-design-questions.md": "## Q1. U1 rule?\n\nA. Yes\n\n[Answer]: A\n" });
+  put("u1", "nfr-requirements", { "nfr.md": "# N\n" });
+  put("u1", "code-generation", { "code-generation-questions.md": "## Q1. Deploy where?\n\nA. Here\n\n[Answer]:\n" });
+  put("u2", "functional-design", { "functional-design-questions.md": "## Q1. U2 rule?\n\nA. Yes\n\n[Answer]:\n" });
+  const v = readRecord(project);
+  expect(v.activeUnit).toBe("u1");
+  expect(v.current).toBe("code-generation");
+  expect(v.stages.find((s) => s.slug === "functional-design")?.status).toBe("done");
+  expect(v.stages.find((s) => s.slug === "code-generation")?.units).toEqual([
+    { name: "u1", state: "started" },
+    { name: "u2", state: "todo" },
+  ]);
+  expect(v.stages.find((s) => s.slug === "functional-design")?.questions.map((q) => q.title)).toEqual(["U1 rule?"]);
+  const u2 = readRecord(project, undefined, "u2");
+  expect(u2.shownUnit).toBe("u2");
+  expect(u2.stages.find((s) => s.slug === "functional-design")?.questions.map((q) => q.title)).toEqual(["U2 rule?"]);
   rmSync(project, { recursive: true, force: true });
 });

@@ -83,6 +83,9 @@ export interface RecordView {
   scope: string;
   stages: StageView[];
   current: string | null;
+  // Construction: the Unit in work, and the Unit whose files are shown.
+  activeUnit?: string | null;
+  shownUnit?: string | null;
   gatePending: string | null;
   requirements: Requirement[];
   findings: Finding[];
@@ -332,7 +335,7 @@ function logText(e: AuditEvent): string | null {
   }
 }
 
-export function readRecord(project: string, pick?: { space: string; dir: string }): RecordView {
+export function readRecord(project: string, pick?: { space: string; dir: string }, unitPick?: string): RecordView {
   const intents = listIntents(project);
   const intent = (pick && intents.find((i) => i.space === pick.space && i.dir === pick.dir)) || defaultIntent(intents);
   const view: RecordView = {
@@ -388,8 +391,26 @@ export function readRecord(project: string, pick?: { space: string; dir: string 
     const u = unitOf(f, intent.path);
     return u === null || units.length === 0 || units.includes(u);
   });
-  // A Construction stage has one questions file per Unit. The one in work is
-  // the file with blank answers, else the newest.
+  // Construction runs its stages once per Unit, Unit by Unit. The Unit in work
+  // is the first one in the plan with a stage started, else the first one not
+  // through every stage; its stage in work is the one started, else the first
+  // one it has not done. The state file names only the first stage.
+  const conStages = planned.filter((p) => p.phase === "construction").map((p) => p.slug);
+  const unitStates = new Map(units.map((u) => [u, conStages.map((sl) => unitStageState(join(intent.path, "construction", u, sl)))]));
+  const activeUnit =
+    units.find((u) => unitStates.get(u)?.includes("started")) ?? units.find((u) => unitStates.get(u)?.some((x) => x !== "done")) ?? null;
+  let activeStage: string | null = null;
+  if (activeUnit && conStages.includes(inProgress)) {
+    const st = unitStates.get(activeUnit) ?? [];
+    const i = st.indexOf("started");
+    activeStage = conStages[i >= 0 ? i : st.findIndex((x) => x !== "done")] ?? null;
+  }
+  view.activeUnit = activeUnit;
+  const shownUnit = unitPick && units.includes(unitPick) ? unitPick : activeUnit;
+  view.shownUnit = shownUnit;
+
+  // A Construction stage has one questions file per Unit: the shown Unit's.
+  // Without a plan of Units, the file with blank answers, else the newest.
   const byStage = new Map<string, string>();
   const rank = (f: string) => {
     let open = false;
@@ -403,6 +424,8 @@ export function readRecord(project: string, pick?: { space: string; dir: string 
   const ranks = new Map(qFiles.map((f) => [f, rank(f)]));
   for (const f of qFiles) {
     const slug = stageOf(f, intent.path);
+    const u = unitOf(f, intent.path);
+    if (u !== null && shownUnit !== null && u !== shownUnit) continue;
     const had = byStage.get(slug);
     const a = ranks.get(f);
     const b = had ? ranks.get(had) : undefined;
@@ -421,18 +444,23 @@ export function readRecord(project: string, pick?: { space: string; dir: string 
       }
     }
     let st = status.get(p.slug) ?? "todo";
-    if (p.slug === inProgress) st = "current";
+    const now = activeStage ?? inProgress;
+    if (p.slug === now) st = "current";
     else if (st === "current") st = "done";
+    // Under Unit by Unit, a stage the Unit in work has passed is done for it.
+    if (activeStage && conStages.includes(p.slug) && st !== "current") {
+      st = conStages.indexOf(p.slug) < conStages.indexOf(activeStage) ? "done" : "todo";
+    }
     view.stages.push({
       ...p,
       status: st,
       questionsFile: file ? relative(project, file) : null,
       unit: file ? unitOf(file, intent.path) : null,
-      units: p.phase === "construction" ? units.map((u) => ({ name: u, state: unitStageState(join(intent.path, "construction", u, p.slug)) })) : [],
+      units: p.phase === "construction" ? units.map((u) => ({ name: u, state: unitStates.get(u)?.[conStages.indexOf(p.slug)] ?? "todo" })) : [],
       questions,
     });
   }
-  view.current = inProgress || null;
+  view.current = activeStage ?? (inProgress || null);
 
   const traceFiles = walk(intent.path, (n) => n === "traceability.json");
   const requirementSources: { id: string; stage: string; sources: string[]; file: string }[] = [];
@@ -460,11 +488,16 @@ export function readRecord(project: string, pick?: { space: string; dir: string 
     const prev = latest.get(stage);
     if (!prev || at > prev.at) latest.set(stage, { file, at, draft });
   };
-  for (const f of walk(intent.path, (n) => /^review-\d+\.md$/.test(n))) offer(basename(dirname(dirname(f))), f, false);
+  // A Unit's review counts only for the Unit shown.
+  for (const f of walk(intent.path, (n) => /^review-\d+\.md$/.test(n))) {
+    const parts = relative(intent.path, f).split(sep);
+    if (parts[0] === "construction" && parts.length === 5 && shownUnit !== null && parts[1] !== shownUnit) continue;
+    offer(basename(dirname(dirname(f))), f, false);
+  }
   const engineReviews = join(intent.path, ".aidlc-engine", "reviews");
   for (const f of walk(engineReviews, (n) => n.endsWith(".review.md"))) {
-    const [stage, level] = relative(engineReviews, f).split(sep);
-    if (stage && level === "stage") offer(stage, f, true);
+    const [stage, level, unit] = relative(engineReviews, f).split(sep);
+    if (stage && (level === "stage" || (level === "units" && unit === shownUnit))) offer(stage, f, true);
   }
   for (const [stage, r] of latest) {
     view.findings.push(...parseFindings(safeRead(r.file) ?? "", stage, relative(project, r.file)).map((f) => ({ ...f, draft: r.draft })));

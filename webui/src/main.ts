@@ -163,9 +163,9 @@ export function startServer(opts: Options) {
         };
         switch (url.pathname) {
           case "/api/record":
-            return json({ ...readRecord(opts.project, pick(url.searchParams)), session: status() });
+            return json({ ...readRecord(opts.project, pick(url.searchParams), url.searchParams.get("unit") ?? undefined), session: status() });
           case "/api/answer": {
-            const record = readRecord(opts.project, pick(body));
+            const record = readRecord(opts.project, pick(body), typeof body.unit === "string" ? body.unit : undefined);
             if (!record.intent) return json({ error: "No AI-DLC record found in this project." }, 400);
             const path = questionsFileInside(record.intent.path, opts.project, String(body.file ?? ""));
             const written = writeAnswer(
