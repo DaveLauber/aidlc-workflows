@@ -179,3 +179,9 @@ test("the asking words stay with the question, not the first choice", () => {
   expect(optionsOf("Should I run one more review before you approve, or approve now?")).toEqual(["Run one more review", "Approve now"]);
   expect(optionsOf("Do you want me to keep Q3, or change it to 2 to 6?")).toEqual(["Keep Q3", "Change it to 2 to 6"]);
 });
+
+test("'Reply with …' asks in words, so it gets an answer box", () => {
+  expect(chatQuestions("● Still waiting on your two deploy choices for U1. Reply with where the pipeline runs and how the server starts, and I'll continue.")).toEqual([
+    { n: 0, ref: "", text: "Reply with where the pipeline runs and how the server starts, and I'll continue.", options: [] },
+  ]);
+});

@@ -131,7 +131,7 @@ function lastAsk(reply: string): ChatQuestion[] {
   if (cur.length) paras.push(cur.join(" "));
   // The last paragraph that asks: 'Reply "A. …" or "B. …"' gives its quoted
   // replies as the choices, typed exactly; otherwise its last question.
-  const last = paras.findLast((p) => p.includes("?") || REPLY_WITH.test(p) || REPLY_LETTER.test(p));
+  const last = paras.findLast((p) => p.includes("?") || REPLY_WITH.test(p) || REPLY_LETTER.test(p) || /\b(?:[Rr]eply|[Tt]ell me|[Aa]nswer) with\b/.test(p));
   if (!last) return [];
   // 'Reply A or B to confirm', with the options listed above as "- A: …".
   const letters = REPLY_LETTER.exec(last);
@@ -149,6 +149,11 @@ function lastAsk(reply: string): ChatQuestion[] {
     const sentence = last.slice(at);
     const quoted = [...sentence.matchAll(/["“]([^"”]{1,120})["”]/g)].map((m) => m[1] ?? "");
     if (quoted.length >= 2 && !quoted.some((q) => /^(looks correct|request changes)$/i.test(q))) return [{ n: 0, ref: "", text: last, options: quoted }];
+  }
+  // "Reply with where the pipeline runs and how the server starts." asks too, in words.
+  if (!last.includes("?")) {
+    const ask = (last.match(/[^.!]*\b(?:[Rr]eply|[Tt]ell me|[Aa]nswer) with\b[^.!]*[.!]?/) ?? [])[0]?.trim() ?? "";
+    return ask.length >= 8 ? [{ n: 0, ref: "", text: ask, options: [] }] : [];
   }
   const text = (last.match(/[^.?!]*\?/g) ?? []).at(-1)?.trim() ?? "";
   if (text.length < 8 || /looks correct|request changes/i.test(text)) return [];
