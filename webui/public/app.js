@@ -319,6 +319,11 @@ function renderStages() {
         count,
       ),
     );
+    // Construction runs each stage once per Unit.
+    if (s.units?.length && (s.status === "current" || s.units.some((u) => u.state !== "todo"))) {
+      const words = { done: "documents written", started: "in work", todo: "not started" };
+      nav.append(el("div", { class: "units" }, ...s.units.map((u) => el("div", { class: `unit ${u.state}`, title: `${u.name}: ${words[u.state]}` }, el("span", { class: "dot" }), u.name))));
+    }
   }
 }
 

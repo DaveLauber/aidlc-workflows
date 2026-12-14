@@ -26,6 +26,11 @@ main { flex:1; display:grid; grid-template-columns:210px 1fr 380px; min-height:0
 #stages .dot { width:9px; height:9px; border-radius:50%; border:1.5px solid var(--quiet); flex:none; }
 #stages .done .dot { background:var(--green); border-color:var(--green); }
 #stages .current .dot { background:var(--blue); border-color:var(--blue); }
+#stages .units { margin:-2px 0 4px 30px; }
+#stages .unit { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--quiet); padding:1px 0; }
+#stages .unit .dot { width:7px; height:7px; }
+#stages .unit.started { color:inherit; }
+#stages .unit.started .dot { background:linear-gradient(90deg, var(--blue) 50%, transparent 50%); border-color:var(--blue); }
 #stages .count { margin-left:auto; font-size:11px; color:var(--quiet); }
 #stages .count.open { color:var(--amber); font-weight:600; }
 #center { display:flex; flex-direction:column; min-width:0; min-height:0; }

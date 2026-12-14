@@ -137,3 +137,22 @@ test("a stage run per Unit shows the Unit's questions file that is in work, and 
   expect(st?.questions.map((q) => q.title)).toEqual(["Open one?"]);
   rmSync(project, { recursive: true, force: true });
 });
+
+test("Construction Units come from the plan: an earlier plan's Unit folders are left out", () => {
+  const project = mkdtempSync(join(tmpdir(), "webui-plan-"));
+  cpSync(PROJECT, project, { recursive: true });
+  const intent = join(project, "aidlc/spaces/default/intents/260101-todo-app");
+  writeFileSync(join(intent, "runtime-graph.json"), JSON.stringify({ bolt_dag: { units: [{ name: "u1-skeleton" }, { name: "u2-more" }] } }));
+  const old = join(intent, "construction/U1/requirements-analysis");
+  const cur = join(intent, "construction/u1-skeleton/requirements-analysis");
+  mkdirSync(old, { recursive: true });
+  mkdirSync(cur, { recursive: true });
+  rmSync(join(intent, "inception/requirements-analysis/requirements-analysis-questions.md"));
+  writeFileSync(join(old, "requirements-analysis-questions.md"), "# Q\n\n## Q1. Stale?\n\nA. Yes\n\n[Answer]:\n");
+  writeFileSync(join(cur, "requirements-analysis-questions.md"), "# Q\n\n## Q1. Current?\n\nA. Yes\n\n[Answer]: A\n");
+  writeFileSync(join(cur, "rules.md"), "# Rules\n");
+  const st = readRecord(project).stages.find((s) => s.slug === "requirements-analysis");
+  expect(st?.unit).toBe("u1-skeleton");
+  expect(st?.questions.map((q) => q.title)).toEqual(["Current?"]);
+  rmSync(project, { recursive: true, force: true });
+});

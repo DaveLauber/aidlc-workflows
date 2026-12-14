@@ -41,6 +41,8 @@ export interface StageView {
   questionsFile: string | null;
   // The Unit whose questions file is shown, for a stage run per Unit.
   unit: string | null;
+  // Each Unit's progress through a Construction stage, read from its folder.
+  units: { name: string; state: "done" | "started" | "todo" }[];
   questions: (Question & { detail: QuestionDetail | null })[];
 }
 
@@ -271,6 +273,28 @@ function safeMtime(path: string): number {
   }
 }
 
+function planUnits(intentPath: string): string[] {
+  try {
+    const g = JSON.parse(readFileSync(join(intentPath, "runtime-graph.json"), "utf-8")) as { bolt_dag?: { units?: { name?: unknown }[] } };
+    return (g.bolt_dag?.units ?? []).flatMap((u) => (typeof u.name === "string" ? [u.name] : []));
+  } catch {
+    return [];
+  }
+}
+
+// A Unit's stage folder: nothing yet, only questions and notes (started), or
+// the stage's own documents (done).
+const NOT_OUTPUT = /(-questions\.md|\.decisions\.json|^memory\.md)$/;
+function unitStageState(dir: string): "done" | "started" | "todo" {
+  let names: string[];
+  try {
+    names = readdirSync(dir, { withFileTypes: true }).filter((d) => d.isFile() && !d.name.startsWith(".")).map((d) => d.name);
+  } catch {
+    return "todo";
+  }
+  return names.some((n) => !NOT_OUTPUT.test(n)) ? "done" : "started";
+}
+
 // construction/<unit>/<stage>/<file>
 function unitOf(path: string, intentPath: string): string | null {
   const parts = relative(intentPath, path).split(sep);
@@ -358,7 +382,12 @@ export function readRecord(project: string, pick?: { space: string; dir: string 
   view.log.reverse();
   if (view.log.length > 300) view.log.length = 300;
 
-  const qFiles = walk(intent.path, (n) => n.endsWith("-questions.md"));
+  // The Units of the current plan; a construction/<dir> of an earlier plan is left out.
+  const units = planUnits(intent.path);
+  const qFiles = walk(intent.path, (n) => n.endsWith("-questions.md")).filter((f) => {
+    const u = unitOf(f, intent.path);
+    return u === null || units.length === 0 || units.includes(u);
+  });
   // A Construction stage has one questions file per Unit. The one in work is
   // the file with blank answers, else the newest.
   const byStage = new Map<string, string>();
@@ -399,6 +428,7 @@ export function readRecord(project: string, pick?: { space: string; dir: string 
       status: st,
       questionsFile: file ? relative(project, file) : null,
       unit: file ? unitOf(file, intent.path) : null,
+      units: p.phase === "construction" ? units.map((u) => ({ name: u, state: unitStageState(join(intent.path, "construction", u, p.slug)) })) : [],
       questions,
     });
   }
