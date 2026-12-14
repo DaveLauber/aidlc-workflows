@@ -155,6 +155,12 @@ export function aboutOf(text: string): About {
   };
 }
 
+// Claude Code shows "Jump to bottom (ctrl+end)" while the person has scrolled
+// its view back.
+export function scrolledBack(screen: string[]): boolean {
+  return screen.some((l) => /jump to bottom|ctrl\+end/i.test(l));
+}
+
 export function detectPrompt(screen: string[]): Prompt {
   const lines = screen.map((l) => l.replace(/\s+$/, ""));
   while (lines.length > 0 && (lines.at(-1) ?? "") === "") lines.pop();

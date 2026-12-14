@@ -2,7 +2,7 @@
 // shows the same terminal; a headless copy of the screen lets the server see
 // which prompt the session is waiting on.
 import { Terminal } from "@xterm/headless";
-import { detectPrompt, type Prompt } from "./prompt.ts";
+import { detectPrompt, type Prompt, scrolledBack } from "./prompt.ts";
 
 const REPLAY_LIMIT = 2 * 1024 * 1024;
 
@@ -18,6 +18,7 @@ export class Session {
   private replay: string[] = [];
   private replayBytes = 0;
   private lastPrompt = "";
+  private lastSeen: Prompt | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private decoder = new TextDecoder();
   cols = 120;
@@ -35,6 +36,7 @@ export class Session {
   start(command: string[]): void {
     if (this.running) return;
     this.command = command;
+    this.lastSeen = null;
     this.replay = [];
     this.replayBytes = 0;
     this.screen.reset();
@@ -82,11 +84,17 @@ export class Session {
   }
 
   prompt(): Prompt {
-    return this.running ? detectPrompt(this.screenLines()) : { kind: "none" };
+    if (!this.running) return { kind: "none" };
+    const lines = this.screenLines();
+    // Scrolled back, Claude Code redraws an older part of the conversation:
+    // what it waits for has not changed, so the last reading stands.
+    if (scrolledBack(lines) && this.lastSeen) return this.lastSeen;
+    return detectPrompt(lines);
   }
 
   private publishPrompt(): void {
     const p = this.prompt();
+    this.lastSeen = p;
     const key = JSON.stringify(p);
     if (key === this.lastPrompt) return;
     this.lastPrompt = key;

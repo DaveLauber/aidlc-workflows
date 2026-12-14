@@ -1,6 +1,6 @@
 // Checks which Claude Code prompt is read from a terminal screen.
 import { expect, test } from "bun:test";
-import { aboutOf, chatQuestions, detectPrompt } from "../src/prompt.ts";
+import { aboutOf, chatQuestions, detectPrompt, scrolledBack } from "../src/prompt.ts";
 
 test("a numbered picker with a marked option is a choice", () => {
   const p = detectPrompt([
@@ -155,4 +155,9 @@ test("'Reply \"A. …\" or \"B. …\"' offers exactly the quoted replies", () =>
     ].join("\n"),
   );
   expect(qs[0]?.options).toEqual(["A. Accept assumptions", "B. Convert to follow-up questions"]);
+});
+
+test("Claude Code's scrolled-back view is recognised", () => {
+  expect(scrolledBack(["  1. R-04: old question?", " Jump to bottom (ctrl+end) ↓"])).toBe(true);
+  expect(scrolledBack(["❯ "])).toBe(false);
 });
