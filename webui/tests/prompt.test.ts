@@ -1,6 +1,6 @@
 // Checks which Claude Code prompt is read from a terminal screen.
 import { expect, test } from "bun:test";
-import { aboutOf, chatQuestions, detectPrompt, scrolledBack } from "../src/prompt.ts";
+import { aboutOf, chatQuestions, detectPrompt, optionsOf, scrolledBack } from "../src/prompt.ts";
 
 test("a numbered picker with a marked option is a choice", () => {
   const p = detectPrompt([
@@ -173,4 +173,9 @@ test("'Reply A or B' with the options listed above offers A and B with what each
   expect(chatQuestions(reply)).toEqual([
     { n: 0, ref: "", text: "Please confirm the choice for Q6", options: ["A", "B"], details: ["keep US5.1 as a deferred story.", "remove US5.1 from version one."] },
   ]);
+});
+
+test("the asking words stay with the question, not the first choice", () => {
+  expect(optionsOf("Should I run one more review before you approve, or approve now?")).toEqual(["Run one more review", "Approve now"]);
+  expect(optionsOf("Do you want me to keep Q3, or change it to 2 to 6?")).toEqual(["Keep Q3", "Change it to 2 to 6"]);
 });

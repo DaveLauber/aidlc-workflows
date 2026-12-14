@@ -172,8 +172,18 @@ export function optionsOf(question: string): string[] {
     // A yes-or-no question ("OK to rewrite it?", "Should I …?") gets Yes and No.
     return /^(ok|okay|should|shall|can|may|do you|is it ok|would you)\b/i.test(q) ? ["Yes", "No"] : [];
   }
-  return clean.map((p) => p.charAt(0).toUpperCase() + p.slice(1));
+  // The asking words belong to the question, not the first choice:
+  // "Should I run one more review, or approve now?" offers "Run one more review".
+  const first = (clean[0] ?? "").replace(ASKING, "");
+  // "… before you approve" only says when; the button needs what.
+  const short = (p: string) => {
+    const cut = p.replace(/\s+before (?:you|I|we) \w+.*$/i, "");
+    return cut.split(" ").length >= 2 ? cut : p;
+  };
+  return [first, ...clean.slice(1)].map(short).map((p) => p.charAt(0).toUpperCase() + p.slice(1));
 }
+
+const ASKING = /^(?:(?:so |then |and )?(?:should|shall|can|may) (?:I|we)|do you want (?:me|us) to|would you like (?:me|us) to|want me to|do you prefer (?:that I|to)?|would you prefer (?:that I|to)?)\s+/i;
 
 export function aboutOf(text: string): About {
   return {
