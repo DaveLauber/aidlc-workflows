@@ -682,7 +682,7 @@ function questionCard(card, stageSlug, qId) {
   const d = q.detail || {};
   const put = (...kids) => card.append(...kids.filter((k) => k !== null && k !== undefined && k !== false));
   put(
-    el("div", { class: "tag" }, `${st.slug} · ${q.id}${q.tag ? ` · ${q.tag}` : ""}`),
+    el("div", { class: "tag" }, `${st.slug}${st.unit ? ` · unit ${st.unit}` : ""} · ${q.id}${q.tag ? ` · ${q.tag}` : ""}`),
     el("h2", {}, q.title),
     q.context ? el("p", { class: "ctx" }, q.context) : null,
     d.why_now ? el("div", { class: "box why" }, el("strong", {}, "Why this is asked now: "), d.why_now) : null,
@@ -728,8 +728,8 @@ async function answer(st, q, key, other) {
     toast(`${q.id}: wrote "${res.written}" into the questions file. Click Done to tell Claude Code.`);
     // Claude Code takes an answer only with the person's word for it in chat, so Done says it.
     const label = q.options.find((o) => o.key === key)?.text;
-    const said = `${st.slug} ${q.id}: ${key === "Other" || !label ? res.written : `${key} (${label.length > 80 ? `${label.slice(0, 77)}...` : label})`}`;
-    setMyPicks([...myPicks().filter((x) => !x.startsWith(`${st.slug} ${q.id}:`)), said]);
+    const said = `${st.slug}${st.unit ? ` (unit ${st.unit})` : ""} ${q.id}: ${key === "Other" || !label ? res.written : `${key} (${label.length > 80 ? `${label.slice(0, 77)}...` : label})`}`;
+    setMyPicks([...myPicks().filter((x) => !x.startsWith(said.slice(0, said.indexOf(`${q.id}:`) + q.id.length + 1))), said]);
     renderBanner();
     await loadRecord();
     const next = stageBySlug(st.slug)?.questions.find((x) => !x.answered && x.id !== "Summary");

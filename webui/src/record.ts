@@ -39,6 +39,8 @@ export interface StageView {
   phase: string;
   status: "done" | "current" | "todo";
   questionsFile: string | null;
+  // The Unit whose questions file is shown, for a stage run per Unit.
+  unit: string | null;
   questions: (Question & { detail: QuestionDetail | null })[];
 }
 
@@ -261,6 +263,20 @@ function parseFindings(text: string, stage: string, review: string): Finding[] {
   return out;
 }
 
+function safeMtime(path: string): number {
+  try {
+    return statSync(path).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+// construction/<unit>/<stage>/<file>
+function unitOf(path: string, intentPath: string): string | null {
+  const parts = relative(intentPath, path).split(sep);
+  return parts.length === 4 && parts[0] === "construction" ? (parts[1] ?? null) : null;
+}
+
 function stageOf(path: string, intentPath: string): string {
   const parts = relative(intentPath, path).split(sep);
   return parts.length >= 2 ? (parts.at(-2) ?? "") : "";
@@ -343,8 +359,26 @@ export function readRecord(project: string, pick?: { space: string; dir: string 
   if (view.log.length > 300) view.log.length = 300;
 
   const qFiles = walk(intent.path, (n) => n.endsWith("-questions.md"));
+  // A Construction stage has one questions file per Unit. The one in work is
+  // the file with blank answers, else the newest.
   const byStage = new Map<string, string>();
-  for (const f of qFiles) byStage.set(stageOf(f, intent.path), f);
+  const rank = (f: string) => {
+    let open = false;
+    try {
+      open = readQuestionsFile(f).questions.some((q) => !q.answered);
+    } catch {
+      // An unreadable file ranks by its age alone.
+    }
+    return { open, mtime: safeMtime(f) };
+  };
+  const ranks = new Map(qFiles.map((f) => [f, rank(f)]));
+  for (const f of qFiles) {
+    const slug = stageOf(f, intent.path);
+    const had = byStage.get(slug);
+    const a = ranks.get(f);
+    const b = had ? ranks.get(had) : undefined;
+    if (!b || !a || (a.open && !b.open) || (a.open === b.open && a.mtime > b.mtime)) byStage.set(slug, f);
+  }
 
   for (const p of planned) {
     const file = byStage.get(p.slug) ?? null;
@@ -364,6 +398,7 @@ export function readRecord(project: string, pick?: { space: string; dir: string 
       ...p,
       status: st,
       questionsFile: file ? relative(project, file) : null,
+      unit: file ? unitOf(file, intent.path) : null,
       questions,
     });
   }

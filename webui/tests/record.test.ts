@@ -116,3 +116,24 @@ test("prior and new findings are read by their headers, and the older list after
   expect(f[0]?.finding).toBe("US3.1 is gone.");
   rmSync(root, { recursive: true, force: true });
 });
+
+test("a stage run per Unit shows the Unit's questions file that is in work, and names the Unit", () => {
+  const project = mkdtempSync(join(tmpdir(), "webui-units-"));
+  cpSync(PROJECT, project, { recursive: true });
+  const intent = join(project, "aidlc/spaces/default/intents/260101-todo-app");
+  const src = join(intent, "inception/requirements-analysis/requirements-analysis-questions.md");
+  const done = join(intent, "construction/U1/requirements-analysis");
+  const open = join(intent, "construction/u2-next/requirements-analysis");
+  mkdirSync(done, { recursive: true });
+  mkdirSync(open, { recursive: true });
+  rmSync(src);
+  writeFileSync(join(open, "requirements-analysis-questions.md"), "# Q\n\n## Q1. Open one?\n\nA. Yes\nB. No\n\n[Answer]:\n");
+  writeFileSync(join(done, "requirements-analysis-questions.md"), "# Q\n\n## Q1. Old one?\n\nA. Yes\nB. No\n\n[Answer]: B\n");
+  // The finished Unit's file was touched last, yet the open one is in work.
+  const later = new Date(Date.now() + 60_000);
+  utimesSync(join(done, "requirements-analysis-questions.md"), later, later);
+  const st = readRecord(project).stages.find((s) => s.slug === "requirements-analysis");
+  expect(st?.unit).toBe("u2-next");
+  expect(st?.questions.map((q) => q.title)).toEqual(["Open one?"]);
+  rmSync(project, { recursive: true, force: true });
+});
