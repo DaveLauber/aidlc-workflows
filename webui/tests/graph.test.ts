@@ -120,8 +120,15 @@ test("a Unit's stories and what its stages traced become unit items with their l
   writeFileSync(join(fd, "rules.md"), "# Rules\n");
   writeFileSync(join(fd, "functional-design-questions.md"), "## Q1. Sort?\n\nA. Yes\n\n[Answer]: A\n");
   writeFileSync(join(fd, "traceability.json"), JSON.stringify({ coverage: [{ id: "FR3", status: "OK", target: "rules.md BR1" }, { id: "US1.1", status: "Deferred", target: "later" }] }));
+  const cg = join(intent, "construction/u1-list/code-generation");
+  mkdirSync(cg, { recursive: true });
+  writeFileSync(join(cg, "traceability.json"), JSON.stringify({ coverage: [{ id: "AC2.1.1", status: "OK", target: "src/a.ts" }, { id: "BR1", status: "OK", target: "src/b.ts" }] }));
+  writeFileSync(statePath, readFileSync(statePath, "utf-8").replace("3.1 (functional-design)", "3.1 (functional-design), 3.5 (code-generation)"));
   const gr = readRecord(project).graph;
   const has = (kind: string, a: string, b: string) => gr.edges.some((e) => e.kind === kind && e.a === a && e.b === b);
+  // Code Generation traces acceptance criteria and the design's own ids.
+  expect(has("covers", "s:US2.1", "d:code-generation:u1-list")).toBe(true);
+  expect(has("covers", "d:functional-design:u1-list", "d:code-generation:u1-list")).toBe(true);
   expect(has("covers", "s:US1.1", "d:units-generation:u1-list")).toBe(true);
   expect(has("covers", "r:FR3", "d:functional-design:u1-list")).toBe(true);
   expect(has("source", "q:functional-design:Q1", "d:functional-design:u1-list")).toBe(true);

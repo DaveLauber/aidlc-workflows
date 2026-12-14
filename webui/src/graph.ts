@@ -282,9 +282,17 @@ export function buildGraph(input: GraphInput): Graph {
       state: deferred ? "deferred" : "",
     });
     for (const c of ut.coverage) {
-      const t = target(c.id);
-      if (!t) continue;
-      link({ a: t, b: id, kind: "covers", why: `${ut.unit} ${ut.stage}: ${c.id} is ${c.status}${c.target ? `, ${c.target}` : ""}.`, src: ut.file });
+      const why = `${ut.unit} ${ut.stage}: ${c.id} is ${c.status}${c.target ? `, ${c.target}` : ""}.`;
+      // An acceptance criterion (AC3.1.1) belongs to its story (US3.1).
+      const ac = /^AC(\d+\.\d+)\.\d+$/.exec(c.id);
+      const t = target(ac ? `US${ac[1]}` : c.id);
+      if (t) {
+        link({ a: t, b: id, kind: "covers", why, src: ut.file });
+        continue;
+      }
+      // An id an earlier stage of the Unit made (a rule BR2.1, an NFR5.1) links the two stages.
+      const from = (input.unitTraces ?? []).find((o) => o !== ut && o.unit === ut.unit && o.coverage.some((x) => new RegExp(`\\b${c.id.replace(/\./g, "\\.")}\\b`).test(x.target)));
+      if (from) link({ a: `d:${from.stage}:${from.unit}`, b: id, kind: "covers", why: `${c.id} comes from ${from.stage}. ${why}`, src: ut.file });
     }
     const st = input.stages.find((x) => x.slug === ut.stage);
     for (const q of st?.questions ?? []) {
