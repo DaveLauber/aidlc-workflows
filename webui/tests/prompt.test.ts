@@ -161,3 +161,16 @@ test("Claude Code's scrolled-back view is recognised", () => {
   expect(scrolledBack(["  1. R-04: old question?", " Jump to bottom (ctrl+end) ↓"])).toBe(true);
   expect(scrolledBack(["❯ "])).toBe(false);
 });
+
+test("'Reply A or B' with the options listed above offers A and B with what each means", () => {
+  const reply = [
+    "● Please confirm the choice for Q6:",
+    "  - A (recommended): keep US5.1 as a deferred story.",
+    "  - **B:** remove US5.1 from version one.",
+    "",
+    "  Reply A or B to confirm, and I'll record it.",
+  ].join("\n");
+  expect(chatQuestions(reply)).toEqual([
+    { n: 0, ref: "", text: "Please confirm the choice for Q6", options: ["A", "B"], details: ["keep US5.1 as a deferred story.", "remove US5.1 from version one."] },
+  ]);
+});

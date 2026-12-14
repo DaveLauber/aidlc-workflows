@@ -110,6 +110,7 @@ export function chatQuestions(reply: string): ChatQuestion[] {
   });
 }
 
+const REPLY_LETTER = /\b([Rr]eply|[Aa]nswer|[Tt]ype|[Ss]ay)\b\s+(?:with\s+)?\**([A-Z1-9])\**\s+or\s+\**([A-Z1-9])\**(?=[\s.,]|$)/;
 const REPLY_WITH = /\b(reply|answer|type|say)\b[^"“]*["“][^"”]+["”][^"“]*\bor\b[^"“]*["“][^"”]+["”]/i;
 
 // A reply that ends by asking one plain question ("Shall I take the stage to
@@ -130,8 +131,19 @@ function lastAsk(reply: string): ChatQuestion[] {
   if (cur.length) paras.push(cur.join(" "));
   // The last paragraph that asks: 'Reply "A. …" or "B. …"' gives its quoted
   // replies as the choices, typed exactly; otherwise its last question.
-  const last = paras.findLast((p) => p.includes("?") || REPLY_WITH.test(p));
+  const last = paras.findLast((p) => p.includes("?") || REPLY_WITH.test(p) || REPLY_LETTER.test(p));
   if (!last) return [];
+  // 'Reply A or B to confirm', with the options listed above as "- A: …".
+  const letters = REPLY_LETTER.exec(last);
+  if (letters) {
+    const keys = [letters[2] ?? "", letters[3] ?? ""];
+    const details = keys.map((k) => {
+      const line = reply.split("\n").find((l) => new RegExp(`^\\s*[-*•]?\\s*\\**${k}\\b[^:]{0,30}:\\**\\s*\\S`).test(l));
+      return line ? line.replace(/^[^:]*:\**\s*/, "").replace(/\*\*/g, "").trim() : "";
+    });
+    const stem = reply.split("\n").map((l) => l.trim().replace(/^●\s*/, "")).find((l) => /^please (confirm|choose|pick)|:\s*$/i.test(l) && l.length > 8);
+    return [{ n: 0, ref: "", text: stem ? stem.replace(/:\s*$/, "") : last, options: keys, details }];
+  }
   const at = last.search(REPLY_WITH);
   if (at >= 0) {
     const sentence = last.slice(at);

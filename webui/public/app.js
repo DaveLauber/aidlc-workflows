@@ -718,7 +718,12 @@ function questionCard(card, stageSlug, qId) {
 async function answer(st, q, key, other) {
   try {
     const res = await api("/api/answer", { ...(record.intent ? { space: record.intent.space, dir: record.intent.dir } : {}), file: st.questionsFile, question: q.id, key, other, expected: q.answer });
-    toast(`${q.id}: wrote "${res.written}" into the questions file.`);
+    toast(`${q.id}: wrote "${res.written}" into the questions file. Click Done to tell Claude Code.`);
+    // Claude Code takes an answer only with the person's word for it in chat, so Done says it.
+    const label = q.options.find((o) => o.key === key)?.text;
+    const said = `${st.slug} ${q.id}: ${key === "Other" || !label ? res.written : `${key} (${label.length > 80 ? `${label.slice(0, 77)}...` : label})`}`;
+    setMyPicks([...myPicks().filter((x) => !x.startsWith(`${st.slug} ${q.id}:`)), said]);
+    renderBanner();
     await loadRecord();
     const next = stageBySlug(st.slug)?.questions.find((x) => !x.answered);
     if (next) focusOn(`q:${st.slug}:${next.id}`);
@@ -746,12 +751,20 @@ function renderBanner() {
     });
     return;
   }
+  // Answers picked here count for Claude Code only once the person's reply names them.
+  const mine = prompt.kind === "input" ? myPicks() : [];
+  if (mine.length) {
+    b.hidden = false;
+    b.append(el("span", { class: "msg" }, el("strong", {}, "You picked: "), mine.join("; "), ". Claude Code takes them once you send them."));
+    b.append(el("button", { class: "btn done pulse", onclick: sendDone }, "Done: send my answers"));
+    return;
+  }
   const one = chatQs().length === 1 && chatQs()[0].n === 0 ? chatQs()[0] : null;
   if (one) {
     b.hidden = false;
     b.append(el("span", { class: "msg" }, el("strong", {}, one.engine ? "AI-DLC asks: " : "Claude Code asks: "), one.text));
     one.options.forEach((o, i) => {
-      b.append(el("button", { class: `btn ${i === 0 ? "accept" : /^no\b/i.test(o) ? "change" : ""}`, title: one.details?.[i] || "", onclick: () => reply(o) }, o));
+      b.append(el("button", { class: `btn ${i === 0 ? "accept" : /^no\b/i.test(o) ? "change" : ""}`, title: one.details?.[i] || "", onclick: () => reply(o) }, o.length <= 2 && one.details?.[i] ? `${o}: ${one.details[i].length > 60 ? `${one.details[i].slice(0, 57)}...` : one.details[i]}` : o));
     });
     b.append(el("button", { class: "btn", onclick: () => { $("side").scrollTop = 0; $("chatq").querySelector("input")?.focus(); } }, one.options.length ? "Answer in my own words" : "Answer it"));
     return;
@@ -797,10 +810,27 @@ async function reply(text) {
   }
 }
 
-async function sendDone() {
+// Answers picked in the page since the last Done, as Done will say them.
+const pickedKey = () => `aidlc-webui-picked:${record?.intent?.space}/${record?.intent?.dir}`;
+function myPicks() {
   try {
-    await api("/api/done", {});
-    toast('Sent "done" to Claude Code.');
+    return JSON.parse(localStorage.getItem(pickedKey()) || "[]");
+  } catch {
+    return [];
+  }
+}
+function setMyPicks(list) {
+  localStorage.setItem(pickedKey(), JSON.stringify(list));
+}
+async function sendDone() {
+  const list = myPicks();
+  const text = list.length ? `done. I picked these answers in the web UI and confirm them: ${list.join("; ")}.` : "";
+  try {
+    if (text) await api("/api/type", { text });
+    else await api("/api/done", {});
+    setMyPicks([]);
+    toast(text ? `Sent "${text}" to Claude Code.` : 'Sent "done" to Claude Code.');
+    renderBanner();
   } catch (e) {
     toast(e.message);
   }

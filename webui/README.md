@@ -26,7 +26,7 @@ command it starts.
 | You do | The UI does | AI-DLC sees |
 | --- | --- | --- |
 | Pick an option on a question card | Writes `[Answer]: <letter>` under that question in the stage's questions file | The same edit you would make by hand |
-| Green **Done** | Types `done` and Enter into Claude Code | Your own turn |
+| Green **Done** | Types `done` and Enter into Claude Code; after you picked answers in the page, it types `done` with the answers you picked ("user-stories Q6: A (…)"), because Claude Code takes an answer only with your word for it in chat | Your own turn |
 | Green **Accept** on a Claude Code choice | Moves to the first option and presses Enter | Your own pick |
 | Click an item in the graph | Focuses on it: what it links to in full colour, the next ring faded, a trail to walk back | Nothing |
 | Click a line or a ⊗ | Explains the link and the file it comes from; for a contradiction, both sides and the ways to resolve it | Nothing |
