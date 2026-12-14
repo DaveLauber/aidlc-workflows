@@ -3,15 +3,27 @@
 // button always types what the person would type, and the terminal stays
 // usable when a screen is read wrong.
 
+import type { SideView } from "./side.ts";
+
 export interface ChoiceOption {
   n: number;
   label: string;
   selected: boolean;
+  // What the option means, as Claude wrote it in the picker (side channel).
+  detail?: string;
 }
 
 export type Prompt =
   | { kind: "choice"; question: string; options: ChoiceOption[] }
-  | { kind: "input"; asksDone: boolean; asksSummary: boolean; about: About; questions: ChatQuestion[] }
+  | {
+      kind: "input";
+      asksDone: boolean;
+      asksSummary: boolean;
+      about: About;
+      questions: ChatQuestion[];
+      // Read from Claude Code's hooks rather than from the screen.
+      side?: boolean;
+    }
   | { kind: "busy" }
   | { kind: "none" };
 
@@ -61,6 +73,10 @@ export interface ChatQuestion {
   ref: string;
   text: string;
   options: string[];
+  // One line per option, when the engine gave one.
+  details?: string[];
+  // The AI-DLC engine asked it; Claude only passes it on.
+  engine?: boolean;
 }
 
 const ITEM = /^(\s*)(\d{1,2})\.\s+(.*)$/;
@@ -161,7 +177,7 @@ export function scrolledBack(screen: string[]): boolean {
   return screen.some((l) => /jump to bottom|ctrl\+end/i.test(l));
 }
 
-export function detectPrompt(screen: string[]): Prompt {
+export function detectPrompt(screen: string[], side?: SideView): Prompt {
   const lines = screen.map((l) => l.replace(/\s+$/, ""));
   while (lines.length > 0 && (lines.at(-1) ?? "") === "") lines.pop();
   if (lines.length === 0) return { kind: "none" };
@@ -193,7 +209,17 @@ export function detectPrompt(screen: string[]): Prompt {
           break;
         }
       }
-      return { kind: "choice", question, options: clean.map((r) => r.opt) };
+      const options = clean.map((r) => r.opt);
+      // The picker as Claude wrote it: the one whose labels are on screen.
+      const asked = side?.pickers.find((p) => options.some((o) => p.options.some((x) => x.label === o.label)));
+      if (asked) {
+        for (const o of options) {
+          const d = asked.options.find((x) => x.label === o.label)?.description;
+          if (d) o.detail = d;
+        }
+        question = asked.question;
+      }
+      return { kind: "choice", question, options };
     }
   }
 
@@ -202,11 +228,25 @@ export function detectPrompt(screen: string[]): Prompt {
   const last = tail.slice(-8);
   const boxed = last.some((l, i) => /^\s*❯(\s|$)/.test(l) && !OPTION.test(l) && /^\s*─{10,}/.test(last[i - 1] ?? ""));
   if (boxed || last.some((l) => INPUT_HINT.test(l))) {
-    const above = tail.slice(-30).join("\n");
-    const reply = lastReply(lines);
-    const questions = chatQuestions(reply);
+    // Claude's reply as its hook sent it; read from the screen only without one.
+    const reply = side?.reply ?? lastReply(lines);
+    const above = side?.reply ?? tail.slice(-30).join("\n");
+    const engine = side?.engine;
+    const questions: ChatQuestion[] = engine
+      ? [
+          {
+            n: 0,
+            ref: "",
+            text: engine.question,
+            options: engine.choices.map((c) => c.label),
+            details: engine.choices.map((c) => c.detail ?? ""),
+            engine: true,
+          },
+        ]
+      : chatQuestions(reply);
     return {
       kind: "input",
+      ...(side?.reply !== undefined || engine ? { side: true } : {}),
       asksDone: questions.length === 0 && ASKS_DONE.test(above),
       questions,
       // AI-DLC takes the summary confirmation only as the person's own reply in chat.

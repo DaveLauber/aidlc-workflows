@@ -27,12 +27,47 @@ async function picker(question: string, options: string[]): Promise<string> {
   return pick;
 }
 
+// With `--settings` from the web UI, post hook events the way Claude Code does.
+const at = process.argv.indexOf("--settings");
+const settings = at > 0 ? JSON.parse(process.argv[at + 1] ?? "{}") : {};
+const hookUrl: string | undefined = settings.hooks?.Stop?.[0]?.hooks?.[0]?.url;
+async function hook(event: Record<string, unknown>): Promise<void> {
+  if (!hookUrl) return;
+  await fetch(hookUrl, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-webui-hook": process.env.AIDLC_WEBUI_HOOK_TOKEN ?? "" },
+    body: JSON.stringify({ session_id: "fake", ...event }),
+  }).catch(() => {});
+}
+
 out("Fake Claude Code (test stand-in)");
 out("● Requirements Analysis has 2 questions. Answer them in the questions file, then tell me done and I will continue.");
 for (;;) {
   inputBox();
   const said = (await read()).trim();
   out(`> ${said}`);
+  await hook({ hook_event_name: "UserPromptSubmit", prompt: said });
+  if (said === "engine") {
+    // The engine asks; the screen shows only part of Claude's reply.
+    const ask = {
+      kind: "ask",
+      ask_type: "stage-redo",
+      question: "Redo Intent Capture with your change?",
+      question_id: "q-7",
+      choices: [{ label: "Keep the change and carry on", detail: "Nothing is redone" }, { label: "Redo Intent Capture" }],
+    };
+    await hook({
+      hook_event_name: "PostToolUse",
+      tool_name: "Bash",
+      tool_input: { command: "aidlc engine orchestrate next" },
+      tool_response: { stdout: JSON.stringify(ask, null, 2), stderr: "", interrupted: false },
+    });
+    // A subagent's command is not the conversation's.
+    await hook({ hook_event_name: "PostToolUse", agent_id: "a1", tool_name: "Bash", tool_input: { command: "aidlc engine orchestrate next" }, tool_response: { stdout: '{"kind":"done"}' } });
+    out("● (older text on screen) Shall I delete everything?");
+    await hook({ hook_event_name: "Stop", last_assistant_message: "Your change touches US3. Redo Intent Capture with your change?\n\n1. Keep the change and carry on\n2. Redo Intent Capture" });
+    continue;
+  }
   if (said.toLowerCase() !== "done") {
     out(`● Noted: ${said}`);
     continue;

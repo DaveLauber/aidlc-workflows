@@ -188,15 +188,19 @@ function renderChat() {
     const fnode = refId && gnode(refId);
     const fd = fnode?.kind === "f" ? record.findings.find((x) => `f:${x.stage}:${x.id}` === refId) : null;
     if (fd) row.append(el("div", { class: `box ${/Critical|Major/.test(fd.severity) ? "bad" : "why"}` }, el("strong", {}, `${fd.id} (${fd.severity}, ${fd.stage} review): `), fd.finding, fd.action ? el("div", { style: "margin-top:4px" }, el("strong", {}, "Reviewer suggests: "), fd.action) : null));
-    row.append(el("p", { class: "qt" }, el("strong", {}, "Claude asks: "), q.text));
+    row.append(el("p", { class: "qt" }, el("strong", {}, q.engine ? "AI-DLC asks: " : "Claude asks: "), q.text));
     // What the answers this question names say now, so a choice that clashes with them is visible.
     const says = [...new Set(`${q.ref} ${q.text} ${q.options.join(" ")}`.match(/\bQ\d+\b/g) || [])].map(answerSays).filter(Boolean);
     if (says.length) row.append(el("div", { class: "box why" }, el("strong", {}, "Your answers now: "), ...says.flatMap((t, i) => (i ? [el("br"), t] : [t]))));
-    for (const o of q.options) {
-      const c = el("button", { type: "button", class: "ch", onclick: () => set(o) }, o);
+    q.options.forEach((o, i) => {
+      const detail = q.details?.[i];
+      const c = el("button", { type: "button", class: "ch", title: detail || "", onclick: () => set(o) }, o);
       chips.push(c);
       row.append(c);
-    }
+    });
+    // What each choice means, as AI-DLC wrote it.
+    const meant = q.options.map((o, i) => [o, q.details?.[i]]).filter(([, d]) => d);
+    if (meant.length) row.append(el("ul", { class: "quiet" }, ...meant.map(([o, d]) => el("li", {}, el("strong", {}, `${o}: `), d))));
     row.append(input);
     if (chatAnswers[q.n]) set(chatAnswers[q.n]);
     box.append(row);
@@ -738,16 +742,16 @@ function renderBanner() {
       const isChange = /request changes|change|revise|edit|no\b/i.test(o.label);
       const cls = i === 0 ? "btn accept" : isChange ? "btn change" : "btn";
       const text = i === 0 ? `Accept: ${o.label}` : isChange ? `Change: ${o.label}` : o.label;
-      b.append(el("button", { class: cls, onclick: () => choose(o, isChange && i !== 0) }, text));
+      b.append(el("button", { class: cls, title: o.detail || "", onclick: () => choose(o, isChange && i !== 0) }, text));
     });
     return;
   }
   const one = chatQs().length === 1 && chatQs()[0].n === 0 ? chatQs()[0] : null;
   if (one) {
     b.hidden = false;
-    b.append(el("span", { class: "msg" }, el("strong", {}, "Claude Code asks: "), one.text));
+    b.append(el("span", { class: "msg" }, el("strong", {}, one.engine ? "AI-DLC asks: " : "Claude Code asks: "), one.text));
     one.options.forEach((o, i) => {
-      b.append(el("button", { class: `btn ${i === 0 ? "accept" : /^no\b/i.test(o) ? "change" : ""}`, onclick: () => reply(o) }, o));
+      b.append(el("button", { class: `btn ${i === 0 ? "accept" : /^no\b/i.test(o) ? "change" : ""}`, title: one.details?.[i] || "", onclick: () => reply(o) }, o));
     });
     b.append(el("button", { class: "btn", onclick: () => { $("side").scrollTop = 0; $("chatq").querySelector("input")?.focus(); } }, one.options.length ? "Answer in my own words" : "Answer it"));
     return;

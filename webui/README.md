@@ -60,6 +60,26 @@ plugin marketplace add|update` and `claude plugin install|update`. The pill in
 the top bar shows the result. The rules apply from the next Claude Code start.
 `--no-plugin-update` turns this off.
 
+## Listening to Claude Code
+
+The sessions the page starts run with a few Claude Code hooks, passed with
+`claude --settings` for that run only (nothing is written to your settings or
+the project). They post to this server what Claude Code already knows:
+
+| Hook | What the page takes from it |
+|------|-----------------------------|
+| `UserPromptSubmit` | You sent a message: the last question is cleared. |
+| `PostToolUse` on Bash | An AI-DLC engine command's reply: the engine's own question and its choices. |
+| `PreToolUse` / `PostToolUse` on AskUserQuestion | The question and option texts in Claude's picker, and that it was answered. |
+| `Stop` | Claude's finished reply, the text the question cards and Follow Claude read. |
+
+The hooks only listen. The server answers with an empty body, which changes
+nothing in Claude Code. If the server cannot be reached, the hook fails at once
+as a non-blocking error and Claude carries on. A `claude` you start yourself has
+none of this. The screen is still read for Claude Code's own pickers, whether it
+is busy, and as the fallback when no hook has spoken. `--no-side-channel` starts
+sessions without the hooks.
+
 ## Safety
 
 - Listens on 127.0.0.1 only and checks the host name, so other machines and
@@ -67,12 +87,16 @@ the top bar shows the result. The rules apply from the next Claude Code start.
 - Every API call and the terminal connection need the token from the start-up
   link, so another web page open in your browser cannot type into the session.
 - The only file it writes is a questions file inside the record you picked.
+- The hooks post to `/api/hook` with their own random token, handed to Claude
+  Code through its environment.
 
 ## Limits
 
 - Claude Code only for now.
-- Which prompt Claude Code shows is read from the terminal screen. If it is read
-  wrong, the buttons may be missing or stale; the terminal still works.
+- Claude's replies and the engine's questions come from the hooks above; whether
+  a picker is open or Claude is busy is still read from the terminal screen. If
+  that is read wrong, the buttons may be missing or stale; the terminal still
+  works.
 - If you stop the UI, Claude Code stops with it. Pick the conversation up again
   with **Continue last session**, or `claude --continue` in a normal terminal.
 

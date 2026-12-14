@@ -3,6 +3,7 @@
 // which prompt the session is waiting on.
 import { Terminal } from "@xterm/headless";
 import { detectPrompt, type Prompt, scrolledBack } from "./prompt.ts";
+import { HOOK_TOKEN_ENV, SideChannel } from "./side.ts";
 
 const REPLAY_LIMIT = 2 * 1024 * 1024;
 
@@ -21,6 +22,7 @@ export class Session {
   private lastSeen: Prompt | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private decoder = new TextDecoder();
+  readonly side = new SideChannel();
   cols = 120;
   rows = 36;
   running = false;
@@ -33,16 +35,24 @@ export class Session {
     this.screen = new Terminal({ cols: this.cols, rows: this.rows, scrollback: 200, allowProposedApi: true });
   }
 
-  start(command: string[]): void {
+  // hookToken: the side channel's secret, given to Claude Code's hooks through
+  // the environment; the command carries the hook settings.
+  start(command: string[], hookToken?: string): void {
     if (this.running) return;
     this.command = command;
     this.lastSeen = null;
+    this.side.reset();
     this.replay = [];
     this.replayBytes = 0;
     this.screen.reset();
     this.proc = Bun.spawn(command, {
       cwd: this.cwd,
-      env: { ...process.env, TERM: "xterm-256color", COLORTERM: "truecolor" },
+      env: {
+        ...process.env,
+        TERM: "xterm-256color",
+        COLORTERM: "truecolor",
+        ...(hookToken ? { [HOOK_TOKEN_ENV]: hookToken } : {}),
+      },
       terminal: {
         cols: this.cols,
         rows: this.rows,
@@ -66,8 +76,7 @@ export class Session {
     }
     this.screen.write(text);
     this.on.output(text);
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.publishPrompt(), 250);
+    this.schedule();
   }
 
   history(): string {
@@ -89,7 +98,18 @@ export class Session {
     // Scrolled back, Claude Code redraws an older part of the conversation:
     // what it waits for has not changed, so the last reading stands.
     if (scrolledBack(lines) && this.lastSeen) return this.lastSeen;
-    return detectPrompt(lines);
+    return detectPrompt(lines, this.side.snapshot());
+  }
+
+  // One event from Claude Code's hooks.
+  hook(event: Record<string, unknown>): void {
+    if (!this.running) return;
+    if (this.side.handle(event)) this.schedule();
+  }
+
+  private schedule(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.publishPrompt(), 250);
   }
 
   private publishPrompt(): void {

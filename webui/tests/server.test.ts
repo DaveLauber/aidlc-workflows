@@ -91,3 +91,35 @@ test("Done types done, Accept and Change pick from the picker, a change request 
   await call("/api/choose", { n: 1 });
   await waitFor(() => screen.includes("Approved. Moving on to User Stories."));
 }, 20000);
+
+test("the side channel: hooks need their own token, and the engine's question wins over the screen", async () => {
+  const denied = await fetch(`${base}/api/hook`, { method: "POST", headers: { "x-webui-hook": "wrong" }, body: "{}" });
+  expect(denied.status).toBe(403);
+  const st = (await (await call("/api/record")).json()) as { session: { command: string } };
+  expect(st.session.command).not.toContain("--settings");
+  await waitFor(() => srv.session.prompt().kind === "input");
+  await call("/api/type", { text: "engine" });
+  await waitFor(() => screen.includes("Shall I delete everything?") && srv.session.side.snapshot()?.reply !== undefined);
+  await waitFor(() => srv.session.prompt().kind === "input");
+  const p = srv.session.prompt();
+  expect(p).toMatchObject({ kind: "input", side: true });
+  if (p.kind !== "input") throw new Error("not input");
+  expect(p.questions).toEqual([
+    {
+      n: 0,
+      ref: "",
+      text: "Redo Intent Capture with your change?",
+      options: ["Keep the change and carry on", "Redo Intent Capture"],
+      details: ["Nothing is redone", ""],
+      engine: true,
+    },
+  ]);
+  expect(p.about.refs).toContain("US3");
+  // The person's next message clears it.
+  await call("/api/type", { text: "hello" });
+  await waitFor(() => screen.includes("Noted: hello"));
+  await waitFor(() => {
+    const q = srv.session.prompt();
+    return q.kind === "input" && q.questions.length === 0;
+  });
+}, 20000);

@@ -13,6 +13,7 @@ import { AnswerConflict, writeAnswer } from "./questions.ts";
 import { readRecord } from "./record.ts";
 import { ensurePlugin, type PluginStatus } from "./plugin.ts";
 import { Session } from "./session.ts";
+import { hookSettings } from "./side.ts";
 
 interface Options {
   project: string;
@@ -20,10 +21,12 @@ interface Options {
   claude: string[];
   // Install or update the webui-decisions plugin in Claude Code at start.
   pluginUpdate?: boolean;
+  // Switch on the listen-only hooks for the sessions the page starts.
+  sideChannel?: boolean;
 }
 
 export function parseArgs(argv: string[]): Options {
-  const opts: Options = { project: process.cwd(), port: 4777, claude: ["claude"], pluginUpdate: true };
+  const opts: Options = { project: process.cwd(), port: 4777, claude: ["claude"], pluginUpdate: true, sideChannel: true };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => {
@@ -35,8 +38,9 @@ export function parseArgs(argv: string[]): Options {
     else if (a === "--port") opts.port = Number(next());
     else if (a === "--claude") opts.claude = next().split(/\s+/).filter(Boolean);
     else if (a === "--no-plugin-update") opts.pluginUpdate = false;
+    else if (a === "--no-side-channel") opts.sideChannel = false;
     else if (a === "--help" || a === "-h") {
-      console.log("usage: aidlc-webui [--project DIR] [--port 4777] [--claude 'claude'] [--no-plugin-update]");
+      console.log("usage: aidlc-webui [--project DIR] [--port 4777] [--claude 'claude'] [--no-plugin-update] [--no-side-channel]");
       process.exit(0);
     } else throw new Error(`unknown option ${a}`);
   }
@@ -75,6 +79,7 @@ function questionsFileInside(intentPath: string, project: string, rel: string): 
 
 export function startServer(opts: Options) {
   const token = randomBytes(18).toString("base64url");
+  const hookToken = randomBytes(18).toString("base64url");
   type WS = ServerWebSocket<undefined>;
   const clients = new Set<WS>();
   const send = (msg: unknown) => {
@@ -135,6 +140,17 @@ export function startServer(opts: Options) {
         return srv.upgrade(req, { data: undefined }) ? undefined : new Response("Upgrade failed", { status: 400 });
       }
       if (!url.pathname.startsWith("/api/")) return new Response("Not found", { status: 404 });
+      // Claude Code's hooks: listen only. An empty 200 tells Claude Code nothing.
+      if (url.pathname === "/api/hook" && req.method === "POST") {
+        if (!sameToken(req.headers.get("x-webui-hook"), hookToken)) return new Response(null, { status: 403 });
+        try {
+          const event = await req.json();
+          if (event && typeof event === "object" && !Array.isArray(event)) session.hook(event as Record<string, unknown>);
+        } catch {
+          // A body that is not JSON is ignored.
+        }
+        return new Response(null, { status: 200 });
+      }
       if (!sameToken(req.headers.get("x-webui-token"), token)) return json({ error: "Open the page from the link the server printed." }, 403);
 
       try {
@@ -162,7 +178,10 @@ export function startServer(opts: Options) {
           }
           case "/api/session/start": {
             const mode = body.mode === "continue" ? ["--continue"] : [];
-            session.start([...opts.claude, ...mode]);
+            if (opts.sideChannel !== false) {
+              const settings = JSON.stringify(hookSettings(`http://127.0.0.1:${server.port}/api/hook`));
+              session.start([...opts.claude, "--settings", settings, ...mode], hookToken);
+            } else session.start([...opts.claude, ...mode]);
             send({ type: "session", running: true });
             return json(status());
           }
@@ -228,7 +247,8 @@ export function startServer(opts: Options) {
   });
 
   function status() {
-    return { running: session.running, command: session.command.join(" "), project: opts.project };
+    const shown = session.command.filter((a, i, all) => a !== "--settings" && all[i - 1] !== "--settings");
+    return { running: session.running, command: shown.join(" "), sideChannel: session.side.live, project: opts.project };
   }
 
   const url = `http://127.0.0.1:${server.port}/?t=${token}`;
