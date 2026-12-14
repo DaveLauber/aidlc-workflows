@@ -276,6 +276,17 @@ function safeMtime(path: string): number {
   }
 }
 
+// A stage runs once per Unit when its definition says `for_each: unit-of-work`;
+// read from the install in the project, else the stages that ship that way.
+const PER_UNIT = new Set(["functional-design", "nfr-requirements", "nfr-design", "infrastructure-design", "code-generation"]);
+function runsPerUnit(project: string, slug: string): boolean {
+  for (const dir of [".claude", ".kiro", ".codex", ".aidlc", ".cursor", ".opencode", ".github"]) {
+    const def = safeRead(join(project, dir, "aidlc-common", "stages", "construction", `${slug}.md`));
+    if (def !== null) return /^for_each:\s*unit-of-work\s*$/m.test(def);
+  }
+  return PER_UNIT.has(slug);
+}
+
 function planUnits(intentPath: string): string[] {
   try {
     const g = JSON.parse(readFileSync(join(intentPath, "runtime-graph.json"), "utf-8")) as { bolt_dag?: { units?: { name?: unknown }[] } };
@@ -395,8 +406,25 @@ export function readRecord(project: string, pick?: { space: string; dir: string 
   // is the first one in the plan with a stage started, else the first one not
   // through every stage; its stage in work is the one started, else the first
   // one it has not done. The state file names only the first stage.
-  const conStages = planned.filter((p) => p.phase === "construction").map((p) => p.slug);
-  const unitStates = new Map(units.map((u) => [u, conStages.map((sl) => unitStageState(join(intent.path, "construction", u, sl)))]));
+  const conStages = planned.filter((p) => p.phase === "construction" && runsPerUnit(project, p.slug)).map((p) => p.slug);
+  // The audit says it exactly: UNIT_COMPLETED closes a Unit's stage, and any
+  // event naming the stage and the Unit means it started. Without such events
+  // the Unit folders are read instead.
+  const unitAudit = new Map<string, "done" | "started">();
+  for (const e of events) {
+    const u = e.fields.Unit;
+    const sl = e.fields.Stage;
+    if (!u || !sl) continue;
+    if (e.event === "UNIT_COMPLETED") unitAudit.set(`${u}|${sl}`, "done");
+    else if (e.event === "UNIT_STARTED") unitAudit.set(`${u}|${sl}`, "started");
+    else if (!unitAudit.has(`${u}|${sl}`)) unitAudit.set(`${u}|${sl}`, "started");
+  }
+  const unitStates = new Map(
+    units.map((u) => [
+      u,
+      conStages.map((sl) => (unitAudit.size ? (unitAudit.get(`${u}|${sl}`) ?? "todo") : unitStageState(join(intent.path, "construction", u, sl)))),
+    ]),
+  );
   const activeUnit =
     conStages.length === 0
       ? null
@@ -458,7 +486,7 @@ export function readRecord(project: string, pick?: { space: string; dir: string 
       status: st,
       questionsFile: file ? relative(project, file) : null,
       unit: file ? unitOf(file, intent.path) : null,
-      units: p.phase === "construction" ? units.map((u) => ({ name: u, state: unitStates.get(u)?.[conStages.indexOf(p.slug)] ?? "todo" })) : [],
+      units: conStages.includes(p.slug) ? units.map((u) => ({ name: u, state: unitStates.get(u)?.[conStages.indexOf(p.slug)] ?? "todo" })) : [],
       questions,
     });
   }
