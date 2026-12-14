@@ -1,0 +1,13 @@
+{
+  "name": "webui-decisions",
+  "version": "0.2.0",
+  "description": "Every question comes with its options in plain words, pros and cons, what each option changes, why it is asked now and a recommendation, also written as a structured file next to the questions file for the AI-DLC web UI.",
+  "author": { "name": "DaveLauber" },
+  "dependencies": ["core"],
+  "aidlc": {
+    "rulesLevel": "team",
+    "contributes": {
+      "memory": "memory/"
+    }
+  }
+}

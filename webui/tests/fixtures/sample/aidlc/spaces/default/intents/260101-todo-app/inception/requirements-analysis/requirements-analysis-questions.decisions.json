@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "questions": {
+    "Q1": {
+      "why_now": "The delete rule decides whether items need an owner, which the data model needs before user stories.",
+      "recommendation": "A",
+      "options": {
+        "A": { "summary": "Simple and matches a shared household list.", "pros": ["No ownership to track"], "cons": ["Anyone can remove someone else's item by mistake"], "changes": ["FR3 drops the owner check"] },
+        "B": { "summary": "Protects each person's items.", "pros": ["No accidental deletes"], "cons": ["Every item needs an owner", "Parents cannot tidy the list"], "changes": ["Adds an owner field to every item"] }
+      },
+      "conflicts": [{ "with": "intent:Q1", "option": "B", "note": "Option B treats items as personal, while Q1 A says everyone sees and shares everything" }]
+    }
+  }
+}

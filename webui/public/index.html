@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI-DLC</title>
+<link rel="stylesheet" href="/vendor/xterm.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header id="bar">
+  <strong>AI-DLC</strong>
+  <select id="intent" title="Which piece of work"></select>
+  <span id="where" class="quiet"></span>
+  <span class="grow"></span>
+  <button type="button" id="plug" class="pill" hidden></button>
+  <span id="sess" class="pill">no session</span>
+  <button type="button" id="startNew" class="btn">Start Claude Code</button>
+  <button type="button" id="startCont" class="btn">Continue last session</button>
+</header>
+<section id="banner" hidden></section>
+<main>
+  <nav id="stages" aria-label="Stages"></nav>
+  <section id="center">
+    <div id="tabs" role="tablist">
+      <button type="button" role="tab" data-tab="graph" aria-selected="true">Decision graph</button>
+      <button type="button" role="tab" data-tab="log" aria-selected="false">Decision log</button>
+    </div>
+    <div id="trail" hidden></div>
+    <div id="about" hidden></div>
+    <div id="legend"><span class="lg q">answers</span><span class="lg r">requirements</span><span class="lg s">stories</span><span class="lg d">units</span><span class="lg f">review findings</span><span class="lg x">⊗ contradiction</span><span class="quiet">Click an item to focus on it, a line for what links them.</span></div>
+    <div id="graphWrap"><svg id="graph" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Decision graph"><title>Decision graph</title></svg></div>
+    <ol id="log" hidden></ol>
+  </section>
+  <aside id="side"><section id="chatq" hidden></section><div id="card"><p class="quiet">Click a question, requirement or finding to see its details.</p></div></aside>
+</main>
+<section id="termWrap">
+  <div id="termBar"><span>Terminal</span><span class="quiet" id="termHint">You can always type here directly.</span></div>
+  <div id="term"></div>
+</section>
+<dialog id="changeDlg">
+  <form method="dialog" id="changeForm">
+    <h3>What should change?</h3>
+    <p class="quiet">Tick what to fix, add your own words, then send. The text is typed into Claude Code as your reply.</p>
+    <div id="changeList"></div>
+    <textarea id="changeText" rows="3" placeholder="Your own words (optional)"></textarea>
+    <div class="row"><button type="submit" value="cancel" class="btn">Back</button><button type="submit" id="changeSend" value="send" class="btn change">Send change request</button></div>
+  </form>
+</dialog>
+<dialog id="resolveDlg">
+  <form method="dialog" id="resolveForm">
+    <h3>Send this to Claude Code?</h3>
+    <p class="quiet">It is typed into Claude Code as your own reply. You can edit the words first.</p>
+    <textarea id="resolveText" rows="4"></textarea>
+    <div id="resolveNotes"></div>
+    <div class="row"><button type="submit" value="cancel" class="btn">Back</button><button type="submit" id="resolveSend" value="send" class="btn accept">Send</button></div>
+  </form>
+</dialog>
+<dialog id="plugDlg">
+  <form method="dialog">
+    <h3>webui-decisions plugin</h3>
+    <p id="plugNote"></p>
+    <div class="row"><button type="submit" value="close" class="btn">Close</button><button type="button" id="plugRetry" class="btn accept">Try again</button></div>
+  </form>
+</dialog>
+<div id="toast" role="status" hidden></div>
+<script src="/vendor/xterm.js"></script>
+<script src="/vendor/addon-fit.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
